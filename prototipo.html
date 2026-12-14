@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NavegaGestão AM — Torre de Controle & Eficiência Fluvial</title>
+<style>
+  :root{
+    --navy:#0a1f33; --navy2:#0d2b45; --navy3:#123a5c;
+    --ice:#f4f7fa; --card:#ffffff; --slate:#5b6b7a; --slate2:#8a99a8;
+    --line:#dde6ee; --emerald:#0e9f6e; --emerald-bg:#e6f6ef;
+    --amber:#d97706; --amber-bg:#fdf3e3; --coral:#e0523d; --coral-bg:#fdecea;
+    --radius:14px; --shadow:0 2px 10px rgba(10,31,51,.07);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;background:var(--ice);color:var(--navy);min-height:100vh}
+  button{font-family:inherit;cursor:pointer}
+  /* ---------- Header ---------- */
+  header{background:linear-gradient(120deg,var(--navy) 0%,var(--navy3) 100%);color:#fff;padding:14px 22px;display:flex;align-items:center;gap:18px;flex-wrap:wrap;position:sticky;top:0;z-index:50;box-shadow:0 4px 18px rgba(10,31,51,.25)}
+  .logo{display:flex;align-items:center;gap:12px}
+  .logo-mark{width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;font-size:24px}
+  .logo h1{font-size:20px;font-weight:800;letter-spacing:.2px;line-height:1.1}
+  .logo p{font-size:12px;color:#b9cddd}
+  .route-pill{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600}
+  .header-actions{margin-left:auto;display:flex;gap:10px;flex-wrap:wrap}
+  .btn{border:none;border-radius:10px;padding:10px 16px;font-size:13.5px;font-weight:700;transition:.15s}
+  .btn-consultoria{background:#f59e0b;color:#231600}
+  .btn-consultoria:hover{background:#fbbf24}
+  .btn-consultoria.on{background:var(--emerald);color:#fff;box-shadow:0 0 0 3px rgba(14,159,110,.4)}
+  .btn-ghost{background:transparent;color:#dbe7f2;border:1px solid rgba(255,255,255,.35)}
+  .btn-ghost:hover{background:rgba(255,255,255,.12)}
+  /* ---------- Layout ---------- */
+  .layout{display:flex;min-height:calc(100vh - 72px)}
+  nav{width:228px;background:var(--navy2);padding:18px 12px;display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+  nav button{display:flex;align-items:center;gap:11px;background:transparent;border:none;color:#c3d4e4;text-align:left;padding:12px 13px;border-radius:11px;font-size:14px;font-weight:600;transition:.15s;width:100%}
+  nav button .ico{font-size:18px;width:24px;text-align:center}
+  nav button:hover{background:rgba(255,255,255,.08);color:#fff}
+  nav button.active{background:#fff;color:var(--navy);box-shadow:var(--shadow)}
+  nav .nav-foot{margin-top:auto;font-size:11.5px;color:#7e96ad;line-height:1.5;padding:10px 8px;border-top:1px solid rgba(255,255,255,.12)}
+  main{flex:1;padding:24px 26px 60px;max-width:1280px;margin:0 auto;width:100%}
+  .module{display:none;animation:fade .25s ease}
+  .module.active{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .mod-head{margin-bottom:18px}
+  .mod-head h2{font-size:25px;font-weight:800}
+  .mod-head p{color:var(--slate);font-size:14.5px;margin-top:4px;max-width:820px;line-height:1.5}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px}
+  .grid{display:grid;gap:16px}
+  .grid-kpi{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+  /* KPI */
+  .kpi-label{font-size:12px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--slate);display:flex;justify-content:space-between;align-items:center}
+  .kpi-value{font-size:34px;font-weight:800;margin:8px 0 2px}
+  .kpi-sub{font-size:13px;color:var(--slate)}
+  .bar{height:9px;background:#e8eff5;border-radius:99px;overflow:hidden;margin:12px 0 8px}
+  .bar>i{display:block;height:100%;border-radius:99px;transition:width .4s ease}
+  .vs{display:flex;justify-content:space-between;font-size:12.5px;color:var(--slate)}
+  .vs b{color:var(--navy)}
+  .tag{font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px}
+  .tag-ok{background:var(--emerald-bg);color:var(--emerald)}
+  .tag-warn{background:var(--amber-bg);color:var(--amber)}
+  .tag-bad{background:var(--coral-bg);color:var(--coral)}
+  /* Timeline */
+  .timeline{display:flex;align-items:flex-start;margin:10px 0 4px}
+  .tl-step{flex:1;text-align:center;position:relative;background:none;border:none;padding:0 4px}
+  .tl-step::before{content:"";position:absolute;top:21px;left:-50%;width:100%;height:4px;background:#d7e2ec;z-index:0}
+  .tl-step:first-child::before{display:none}
+  .tl-step.done::before{background:var(--emerald)}
+  .tl-dot{width:44px;height:44px;border-radius:50%;background:#e8eff5;border:3px solid #cfdde9;display:flex;align-items:center;justify-content:center;font-size:19px;margin:0 auto;position:relative;z-index:1;transition:.2s}
+  .tl-step:hover .tl-dot{transform:scale(1.12)}
+  .tl-step.done .tl-dot{background:var(--emerald);border-color:var(--emerald);color:#fff}
+  .tl-step.current .tl-dot{background:#fff;border-color:#f59e0b;box-shadow:0 0 0 5px rgba(245,158,11,.25)}
+  .tl-name{font-size:13px;font-weight:700;margin-top:8px}
+  .tl-desc{font-size:11.5px;color:var(--slate);margin-top:2px;line-height:1.35}
+  /* Consultoria */
+  .consultoria-note{display:none;border:2px dashed #f59e0b;background:#fffaf0;border-radius:var(--radius);padding:16px 20px;margin-bottom:18px}
+  body.consultoria .consultoria-note{display:block}
+  .consultoria-note h3{font-size:15px;color:#92400e;margin-bottom:8px}
+  .consultoria-note .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .consultoria-note p{font-size:13.5px;line-height:1.55;color:#5b4636}
+  .consultoria-note b{color:#92400e}
+  /* Alertas */
+  .alert{border-radius:12px;padding:13px 16px;font-size:14px;font-weight:600;display:flex;gap:10px;align-items:flex-start;line-height:1.45}
+  .alert-bad{background:var(--coral-bg);color:#8f2b1d;border:1px solid #f5c6bd}
+  .alert-ok{background:var(--emerald-bg);color:#0b6b4a;border:1px solid #bfe8d6}
+  .alert-warn{background:var(--amber-bg);color:#8a5a12;border:1px solid #f3ddae}
+  /* Estufagem */
+  .stow-wrap{display:grid;grid-template-columns:320px 1fr;gap:16px;align-items:start}
+  @media(max-width:900px){.stow-wrap{grid-template-columns:1fr}nav{width:70px}nav button span.lbl{display:none}nav .nav-foot{display:none}}
+  .cargo-list{display:flex;flex-direction:column;gap:9px;min-height:60px}
+  .cargo{border:1.5px solid var(--line);border-radius:11px;padding:10px 12px;background:#fbfcfe;cursor:grab;transition:.15s;user-select:none}
+  .cargo:hover{border-color:#9fc0dc;box-shadow:var(--shadow)}
+  .cargo.selected{border-color:#f59e0b;background:#fffaf0;box-shadow:0 0 0 3px rgba(245,158,11,.3)}
+  .cargo.dragging{opacity:.45}
+  .cargo .c-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .cargo .c-name{font-weight:700;font-size:14px}
+  .cargo .c-meta{font-size:12.5px;color:var(--slate);margin-top:3px}
+  .dest{font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px;color:#fff;white-space:nowrap}
+  .ship{border:3px solid var(--navy3);border-radius:26px 26px 60px 60px;padding:14px;background:linear-gradient(180deg,#eef4fa,#e2edf6)}
+  .ship-head{display:flex;justify-content:space-between;font-size:12px;font-weight:800;letter-spacing:1px;color:var(--slate);text-transform:uppercase;padding:2px 6px 10px}
+  .zones{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .zone{background:rgba(255,255,255,.75);border:2px dashed #b9cddd;border-radius:14px;min-height:118px;padding:10px;transition:.15s}
+  .zone.over{border-color:#f59e0b;background:#fff7e6}
+  .zone h4{font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--navy3);margin-bottom:8px;display:flex;justify-content:space-between}
+  .zone h4 span{color:var(--slate);font-weight:700;text-transform:none;letter-spacing:0}
+  .zone .cargo{margin-bottom:8px;background:#fff}
+  .zone-empty{font-size:12.5px;color:var(--slate2);text-align:center;padding:14px 0}
+  .meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-top:16px}
+  .meter h4{font-size:12px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;color:var(--slate);margin-bottom:6px}
+  .meter .m-val{font-size:22px;font-weight:800}
+  .balance{height:16px;border-radius:99px;overflow:hidden;display:flex;background:#e8eff5;margin:10px 0 6px}
+  .balance .bb{background:#2563eb;transition:width .4s}
+  .balance .be{background:#f59e0b;transition:width .4s}
+  /* Volumes */
+  .vol-group{margin-bottom:18px}
+  .vol-group h3{font-size:16px;margin-bottom:10px;display:flex;align-items:center;gap:10px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.7px;color:var(--slate);padding:8px 10px;border-bottom:2px solid var(--line)}
+  td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .status-btn{border:none;border-radius:99px;padding:7px 14px;font-size:12.5px;font-weight:800;transition:.15s}
+  .status-btn:hover{transform:scale(1.05)}
+  .st-porto{background:#e8eff5;color:var(--slate)}
+  .st-embarcado{background:#dbeafe;color:#1d4ed8}
+  .st-entregue{background:var(--emerald-bg);color:var(--emerald)}
+  .st-ocorrencia{background:var(--coral-bg);color:var(--coral)}
+  .qr{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:#f1f5f9;padding:3px 8px;border-radius:6px}
+  /* Sliders */
+  .slider-row{margin:18px 0}
+  .slider-row label{display:flex;justify-content:space-between;font-weight:700;font-size:14.5px;margin-bottom:8px}
+  .slider-row label output{color:var(--navy3)}
+  input[type=range]{width:100%;height:8px;border-radius:99px;background:#dbe6f0;-webkit-appearance:none;appearance:none;outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;background:var(--navy3);border:3px solid #fff;box-shadow:0 2px 8px rgba(10,31,51,.35);cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--navy3);border:3px solid #fff;cursor:pointer}
+  .seg{display:flex;gap:8px;flex-wrap:wrap}
+  .seg button{flex:1;min-width:150px;border:2px solid var(--line);background:#fff;border-radius:12px;padding:13px;font-size:14px;font-weight:700;color:var(--slate);transition:.15s}
+  .seg button:hover{border-color:#9fc0dc}
+  .seg button.on{border-color:var(--navy3);background:var(--navy);color:#fff}
+  .seg button.on.warn{border-color:var(--amber);background:#b45309}
+  .seg button.on.danger{border-color:var(--coral);background:#b33724}
+  .big-number{font-size:42px;font-weight:800;line-height:1.05}
+  /* DRE */
+  .dre-row{display:grid;grid-template-columns:230px 1fr 130px;gap:14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+  .dre-row .dre-bar{height:20px;background:#eef3f8;border-radius:6px;overflow:hidden}
+  .dre-row .dre-bar>i{display:block;height:100%;transition:width .4s}
+  .dre-row .dre-val{text-align:right;font-weight:800}
+  .dre-total{display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding:16px 18px;border-radius:12px;background:var(--navy);color:#fff}
+  .dre-total .big-number{font-size:34px}
+  .hint{font-size:12.5px;color:var(--slate);margin-top:8px;line-height:1.5}
+  [data-tip]{position:relative}
+  [data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;font-size:12px;font-weight:600;padding:7px 11px;border-radius:8px;white-space:nowrap;z-index:60;pointer-events:none;box-shadow:0 6px 16px rgba(10,31,51,.3)}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <div class="logo-mark">🚢</div>
+    <div>
+      <h1>NavegaGestão AM</h1>
+      <p>Torre de Controle &amp; Eficiência Fluvial</p>
+    </div>
+  </div>
+  <div class="route-pill" data-tip="Rota de demonstração com dados fictícios">Manaus → Coari → Tefé → Tabatinga</div>
+  <div class="header-actions">
+    <button class="btn btn-consultoria" id="btnConsultoria" data-tip="Destaca a economia de curto e longo prazo em cada tela">💡 Modo Consultoria (Mostrar Economia)</button>
+    <button class="btn btn-ghost" id="btnReset" data-tip="Apaga as alterações salvas e volta aos dados de demonstração">↺ Resetar Dados de Demonstração</button>
+  </div>
+</header>
+
+<div class="layout">
+  <nav id="nav">
+    <button data-mod="painel" class="active"><span class="ico">📊</span><span class="lbl">Painel Executivo</span></button>
+    <button data-mod="estufagem"><span class="ico">🧩</span><span class="lbl">Estufagem LIFO</span></button>
+    <button data-mod="volumes"><span class="ico">📦</span><span class="lbl">Volumes &amp; Entregas</span></button>
+    <button data-mod="combustivel"><span class="ico">⛽</span><span class="lbl">Combustível</span></button>
+    <button data-mod="seca"><span class="ico">🏜️</span><span class="lbl">Contingência Seca</span></button>
+    <button data-mod="dre"><span class="ico">💰</span><span class="lbl">DRE por Viagem</span></button>
+    <div class="nav-foot">Protótipo 100% no navegador.<br>Os dados ficam salvos neste aparelho (localStorage).<br><br>NavegaGestão AM · MVP</div>
+  </nav>
+
+  <main>
+    <!-- ============ MÓDULO 1 ============ -->
+    <section class="module active" id="mod-painel">
+      <div class="mod-head">
+        <h2>Painel Executivo — Visão do Dono</h2>
+        <p>Os quatro números que decidem se a viagem dá lucro, comparando o <b>orçado</b> com o <b>realizado</b>. Clique nas etapas da viagem para avançar o status.</p>
+      </div>
+      <div class="consultoria-note">
+        <h3>💡 Modo Consultoria — o que este painel economiza</h3>
+        <div class="cols">
+          <p><b>Curto prazo (0–3 meses):</b> enxergar ocupação e margem antes de soltar as amarras evita viagem no prejuízo e desconto no escuro. Economia típica: <b>R$ 3–8 mil por viagem</b> em decisões de carga e preço.</p>
+          <p><b>Longo prazo (3–12 meses):</b> histórico por rota e por estação (cheia × seca) permite precificar frete com margem garantida e negociar combustível. Impacto estimado: <b>+6 a 12 pontos de margem</b> na linha.</p>
+        </div>
+      </div>
+      <div class="grid grid-kpi" id="kpiGrid"></div>
+      <div class="card" style="margin-top:16px">
+        <h3 style="font-size:16px;margin-bottom:6px">Etapas da viagem</h3>
+        <p class="hint" style="margin:0 0 8px">Clique em uma etapa para marcar onde a embarcação está agora.</p>
+        <div class="timeline" id="timeline"></div>
+      </div>
+    </section>
+
+    <!-- ============ MÓDULO 2 ============ -->
+    <section class="module" id="mod-estufagem">
+      <div class="mod-head">
+        <h2>Estufagem Inteligente — o "Tetris" da Balsa</h2>
+        <p><b>Arraste</b> cada carga para uma zona da balsa (ou clique na carga e depois na zona). Regra de ouro <b>LIFO</b>: a carga da <b>primeira parada</b> fica perto da <b>boca/proa</b> (sai primeiro); a da última parada, no <b>fundo/popa</b>. Clique numa carga embarcada para devolvê-la ao porto.</p>
+      </div>
+      <div class="consultoria-note">
+        <h3>💡 Modo Consultoria — o que a estufagem certa economiza</h3>
+        <div class="cols">
+          <p><b>Curto prazo (0–3 meses):</b> fim do remanejamento de porão em cada porto: <b>40–90 min a menos por escala</b> e menos avaria por manuseio repetido.</p>
+          <p><b>Longo prazo (3–12 meses):</b> cubagem aproveitada sobe de ~70% para ~90% sem trocar de embarcação: <b>mais frete por viagem</b> com o mesmo custo fixo.</p>
+        </div>
+      </div>
+      <div id="stowAlerts" style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px"></div>
+      <div class="stow-wrap">
+        <div class="card">
+          <h3 style="font-size:16px;margin-bottom:4px">🏗️ Cargas pendentes no porto</h3>
+          <p class="hint" style="margin:0 0 12px">Arraste para a balsa ou clique para selecionar.</p>
+          <div class="cargo-list" id="pendingList"></div>
+        </div>
+        <div>
+          <div class="ship">
+            <div class="ship-head"><span>⬅ Popa / Fundo</span><span>Planta baixa do porão</span><span>Boca / Proa ➡</span></div>
+            <div class="zones" id="zones"></div>
+          </div>
+          <div class="meters">
+            <div class="card meter">
+              <h4>Ocupação física (cubagem)</h4>
+              <div class="m-val" id="mOcc">0%</div>
+              <div class="bar"><i id="mOccBar" style="background:var(--emerald)"></i></div>
+              <div class="vs"><span id="mOccDetail"></span></div>
+            </div>
+            <div class="card meter">
+              <h4>Peso total × limite de calado</h4>
+              <div class="m-val" id="mWeight">0 t</div>
+              <div class="bar"><i id="mWeightBar" style="background:var(--navy3)"></i></div>
+              <div class="vs"><span id="mWeightDetail"></span></div>
+            </div>
+            <div class="card meter">
+              <h4>Equilíbrio bombordo × boreste</h4>
+              <div class="balance"><div class="bb" id="balBB"></div><div class="be" id="balBE"></div></div>
+              <div class="vs"><span>🔵 Bombordo <b id="balBBVal"></b></span><span>🟠 Boreste <b id="balBEVal"></b></span></div>
+              <p class="hint" id="balHint"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ MÓDULO 3 ============ -->
+    <section class="module" id="mod-volumes">
+      <div class="mod-head">
+        <h2>Rastreabilidade de Volumes e Entregas Ribeirinhas</h2>
+        <p>Cada volume tem código único e destino. <b>Clique no status</b> para avançar: No Porto → Embarcado → Entregue com Canhoto. É assim que o extravio some e o faturamento acelera: entregou, baixou, faturou.</p>
+      </div>
+      <div class="consultoria-note">
+        <h3>💡 Modo Consultoria — o que a rastreabilidade economiza</h3>
+        <div class="cols">
+          <p><b>Curto prazo (0–3 meses):</b> fim da discussão "entregou ou não entregou": canhoto digital zera a maioria das reclamações e libera a cobrança no mesmo dia.</p>
+          <p><b>Longo prazo (3–12 meses):</b> histórico de entregas por município vira argumento comercial para contratos com prefeituras, distribuidoras e e-commerce regional.</p>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <h3 style="font-size:16px">Progresso das entregas da viagem</h3>
+          <span class="tag tag-ok" id="volSummary"></span>
+        </div>
+        <div class="bar" style="height:14px"><i id="volProgress" style="background:var(--emerald)"></i></div>
+        <p class="hint">Clique no botão de status de cada volume para simular a operação. Use o botão de ocorrência para registrar avaria/extravio.</p>
+      </div>
+      <div id="volGroups"></div>
+    </section>
+
+    <!-- ============ MÓDULO 4 ============ -->
+    <section class="module" id="mod-combustivel">
+      <div class="mod-head">
+        <h2>Gestão de Combustível e Horímetro</h2>
+        <p>Diesel é o maior custo da viagem. <b>Arraste os controles</b> e veja, em reais, quanto a rotação excessiva custa — subindo o rio contra a corrente, cada 100 RPM a mais queima muito mais do que entrega em velocidade.</p>
+      </div>
+      <div class="consultoria-note">
+        <h3>💡 Modo Consultoria — o que controlar o diesel economiza</h3>
+        <div class="cols">
+          <p><b>Curto prazo (0–3 meses):</b> meta de RPM por trecho + horímetro conferido: <b>8–15% menos diesel</b> sem atrasar a chegada de forma perceptível.</p>
+          <p><b>Longo prazo (3–12 meses):</b> curva de consumo por embarcação e por estação orienta manutenção preventiva e a troca de motor na hora certa.</p>
+        </div>
+      </div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+        <div class="card">
+          <h3 style="font-size:16px;margin-bottom:14px">🎚️ Simulador de consumo</h3>
+          <div class="seg" id="segSentido">
+            <button data-sentido="subindo">⬆️ Subindo (contra a corrente)</button>
+            <button data-sentido="descendo">⬇️ Descendo (a favor)</button>
+          </div>
+          <div class="slider-row">
+            <label>Peso embarcado <output id="outPeso"></output></label>
+            <input type="range" id="rngPeso" min="0" max="60" step="1">
+          </div>
+          <div class="slider-row">
+            <label>Rotação do motor <output id="outRpm"></output></label>
+            <input type="range" id="rngRpm" min="900" max="1800" step="25">
+          </div>
+          <div class="slider-row">
+            <label>Preço do diesel <output id="outDiesel"></output></label>
+            <input type="range" id="rngDiesel" min="5" max="9" step="0.1">
+          </div>
+          <p class="hint">Meta de rotação econômica: <b>1.200 RPM</b>. Acima disso, o consumo cresce com o cubo da rotação — a velocidade, não.</p>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:16px">
+          <div class="card">
+            <div class="kpi-label">Consumo estimado <span class="tag" id="fuelTag"></span></div>
+            <div class="big-number" id="fuelLh">—</div>
+            <p class="kpi-sub" id="fuelDetail"></p>
+            <div class="bar"><i id="fuelBar"></i></div>
+            <div class="vs"><span>Meta: <b id="fuelMeta"></b></span><span>Real simulado: <b id="fuelReal"></b></span></div>
+          </div>
+          <div class="card" id="fuelSaveCard">
+            <div class="kpi-label">Economia ao voltar para a meta</div>
+            <div class="big-number" id="fuelSave" style="color:var(--emerald)">R$ 0</div>
+            <p class="kpi-sub" id="fuelSaveDetail"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ MÓDULO 5 ============ -->
+    <section class="module" id="mod-seca">
+      <div class="mod-head">
+        <h2>Plano de Contingência para a Seca (Vazante)</h2>
+        <p>O rio manda na operação. <b>Clique num cenário</b> e veja o sistema reagir: limite de calado na estufagem, alerta de transbordo e taxa de seca no frete — tudo recalculado na hora, inclusive no DRE.</p>
+      </div>
+      <div class="consultoria-note">
+        <h3>💡 Modo Consultoria — o que planejar a seca economiza</h3>
+        <div class="cols">
+          <p><b>Curto prazo (0–3 meses):</b> taxa de seca calculada e comunicada antes do embarque evita prejuízo silencioso e discussão com o cliente no porto.</p>
+          <p><b>Longo prazo (3–12 meses):</b> plano sazonal com embarcações menores parceiras mantém a linha operando quando o concorrente para — e fideliza o cliente.</p>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3 style="font-size:16px;margin-bottom:14px">🌊 Cenário hidrológico atual</h3>
+        <div class="seg" id="segCenario">
+          <button data-cenario="cheia">🌧️ Cheia Normal</button>
+          <button data-cenario="vazante" class="warn">🌤️ Vazante Moderada</button>
+          <button data-cenario="seca" class="danger">🏜️ Seca Crítica</button>
+        </div>
+      </div>
+      <div id="secaAlerts" style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px"></div>
+      <div class="grid grid-kpi" id="secaCards"></div>
+    </section>
+
+    <!-- ============ MÓDULO 6 ============ -->
+    <section class="module" id="mod-dre">
+      <div class="mod-head">
+        <h2>DRE por Viagem — Raio-X Financeiro</h2>
+        <p>Receita menos custo, <b>por viagem</b> — não no fim do mês, quando já é tarde. Os valores reagem ao que você fez nos outros módulos: carga embarcada, cenário do rio e consumo simulado.</p>
+      </div>
+      <div class="consultoria-note">
+        <h3>💡 Modo Consultoria — o que o DRE por viagem economiza</h3>
+        <div class="cols">
+          <p><b>Curto prazo (0–3 meses):</b> descobrir qual rota e qual estação dão prejuízo de verdade — e corrigir preço ou frequência antes de sangrar o caixa.</p>
+          <p><b>Longo prazo (3–12 meses):</b> margem conhecida por linha sustenta crédito, investimento em frota e negociação com grandes embarcadores.</p>
+        </div>
+      </div>
+      <div class="card">
+        <h3 style="font-size:16px;margin-bottom:8px">Receitas</h3>
+        <div id="dreReceitas"></div>
+        <h3 style="font-size:16px;margin:20px 0 8px">Custos da viagem</h3>
+        <div id="dreCustos"></div>
+        <div class="dre-total">
+          <div>
+            <div style="font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#b9cddd">Lucro líquido da viagem</div>
+            <div class="hint" style="color:#b9cddd;margin-top:4px" id="dreMargin"></div>
+          </div>
+          <div class="big-number" id="dreLucro">—</div>
+        </div>
+        <p class="hint">Valores de demonstração. Frete calculado sobre a carga embarcada no Módulo 2; diesel, sobre o simulador do Módulo 4; taxa de seca, sobre o cenário do Módulo 5.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+"use strict";
+/* ================= Constantes da operação (demonstração) ================= */
+const DESTINOS = ["Coari", "Tefé", "Tabatinga"];           // ordem das paradas
+const DEST_COR = { "Coari": "#0e9f6e", "Tefé": "#2563eb", "Tabatinga": "#7c3aed" };
+const FRETE_KG = { "Coari": 0.85, "Tefé": 1.15, "Tabatinga": 1.90 }; // R$/kg
+const CAP_M3 = 180;                                        // cubagem útil do porão
+const CENARIOS = {
+  cheia:   { nome: "Cheia Normal",     regua: 27.4, limiteT: 60, taxaSeca: 0,    transbordo: false },
+  vazante: { nome: "Vazante Moderada", regua: 21.8, limiteT: 48, taxaSeca: 0.08, transbordo: false },
+  seca:    { nome: "Seca Crítica",     regua: 15.9, limiteT: 36, taxaSeca: 0.18, transbordo: true  }
+};
+const ZONAS = [
+  { id: "popa-bb",  nome: "Fundo / Popa", lado: "Bombordo", ordem: 0 },
+  { id: "popa-be",  nome: "Fundo / Popa", lado: "Boreste",  ordem: 0 },
+  { id: "meio-bb",  nome: "Meio",         lado: "Bombordo", ordem: 1 },
+  { id: "meio-be",  nome: "Meio",         lado: "Boreste",  ordem: 1 },
+  { id: "proa-bb",  nome: "Boca / Proa",  lado: "Bombordo", ordem: 2 },
+  { id: "proa-be",  nome: "Boca / Proa",  lado: "Boreste",  ordem: 2 }
+];
+const ETAPAS = [
+  { nome: "Pré-Embarque", ico: "🧾", desc: "Bilhetes, manifesto e recebimento" },
+  { nome: "Carregamento", ico: "🏗️", desc: "Estufagem LIFO e conferência" },
+  { nome: "Trânsito",     ico: "🌊", desc: "Navegação e escalas" },
+  { nome: "Descarga",     ico: "📦", desc: "Entrega com canhoto" },
+  { nome: "Fechamento",   ico: "💰", desc: "Caixa e DRE da viagem" }
+];
+const STATUS = ["porto", "embarcado", "entregue"];
+const STATUS_LABEL = { porto: "⏳ No Porto", embarcado: "🚢 Embarcado", entregue: "✅ Entregue c/ Canhoto", ocorrencia: "⚠️ Ocorrência" };
+
+function seed() {
+  return {
+    etapa: 1,
+    cenario: "cheia",
+    consultoria: false,
+    combustivel: { sentido: "subindo", pesoT: 42, rpm: 1450, diesel: 6.8 },
+    cargas: [
+      { id: "NG-1001", nome: "Fardos de arroz 50kg",        destino: "Tabatinga", peso: 9000, m3: 16, tipo: "fardo",   zona: "popa-bb", status: "embarcado" },
+      { id: "NG-1002", nome: "Caixas de óleo de soja",      destino: "Tabatinga", peso: 6500, m3: 14, tipo: "caixa",   zona: "popa-be", status: "embarcado" },
+      { id: "NG-1003", nome: "Material de construção",      destino: "Tefé",      peso: 8000, m3: 12, tipo: "pesada",  zona: "meio-bb", status: "embarcado" },
+      { id: "NG-1004", nome: "Eletrodomésticos (frágil)",   destino: "Tefé",      peso: 2400, m3: 18, tipo: "frágil",  zona: "meio-be", status: "embarcado" },
+      { id: "NG-1005", nome: "Bebidas engradadas",          destino: "Coari",     peso: 5200, m3: 15, tipo: "caixa",   zona: "proa-bb", status: "embarcado" },
+      { id: "NG-1006", nome: "Encomendas e-commerce",       destino: "Coari",     peso: 900,  m3: 9,  tipo: "caixa",   zona: null,      status: "porto" },
+      { id: "NG-1007", nome: "Fardos de açúcar",            destino: "Tefé",      peso: 7000, m3: 13, tipo: "fardo",   zona: null,      status: "porto" },
+      { id: "NG-1008", nome: "Peças e motores (pesada)",    destino: "Tabatinga", peso: 4800, m3: 8,  tipo: "pesada",  zona: null,      status: "porto" },
+      { id: "NG-1009", nome: "Medicamentos (frágil)",       destino: "Coari",     peso: 350,  m3: 3,  tipo: "frágil",  zona: null,      status: "porto" },
+      { id: "NG-1010", nome: "Móveis desmontados",          destino: "Tabatinga", peso: 3100, m3: 22, tipo: "caixa",   zona: null,      status: "porto" }
+    ]
+  };
+}
+
+/* ================= Estado + localStorage ================= */
+const KEY = "navegagestao-am-v1";
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch (e) { S = seed(); }
+function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+let selectedCargo = null;
+
+/* ================= Utilidades ================= */
+const $ = id => document.getElementById(id);
+const fmtBRL = v => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+const fmtNum = (v, d = 0) => v.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const embarcadas = () => S.cargas.filter(c => c.zona);
+const pesoTotalKg = () => embarcadas().reduce((a, c) => a + c.peso, 0);
+const cubagemTotal = () => embarcadas().reduce((a, c) => a + c.m3, 0);
+const limiteKg = () => CENARIOS[S.cenario].limiteT * 1000;
+const freteBase = () => embarcadas().reduce((a, c) => a + c.peso * FRETE_KG[c.destino], 0);
+
+/* Modelo de consumo: base por sentido, peso e cubo da rotação */
+function consumoLh(sentido, pesoT, rpm) {
+  const base = sentido === "subindo" ? 78 : 55;      // L/h a 1.200 RPM, sem carga
+  const fatorPeso = 1 + pesoT * 0.004;               // +0,4% por tonelada
+  const fatorRpm = Math.pow(rpm / 1200, 3);          // lei do cubo
+  return base * fatorPeso * fatorRpm;
+}
+const HORAS_VIAGEM = 68; // Manaus → Tabatinga subindo (demonstração)
+function custoDieselViagem() {
+  const f = S.combustivel;
+  return consumoLh(f.sentido, f.pesoT, f.rpm) * HORAS_VIAGEM * f.diesel;
+}
+
+/* ================= Navegação ================= */
+document.querySelectorAll("#nav button").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("#nav button").forEach(x => x.classList.remove("active"));
+    document.querySelectorAll(".module").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    $("mod-" + b.dataset.mod).classList.add("active");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+});
+$("btnConsultoria").addEventListener("click", () => {
+  S.consultoria = !S.consultoria; save(); renderConsultoria();
+});
+function renderConsultoria() {
+  document.body.classList.toggle("consultoria", S.consultoria);
+  $("btnConsultoria").classList.toggle("on", S.consultoria);
+  $("btnConsultoria").textContent = S.consultoria ? "✅ Modo Consultoria Ativo" : "💡 Modo Consultoria (Mostrar Economia)";
+}
+$("btnReset").addEventListener("click", () => {
+  if (!confirm("Resetar os dados de demonstração? Todas as alterações salvas neste navegador serão apagadas.")) return;
+  S = seed(); selectedCargo = null; save(); renderAll();
+});
+
+/* ================= Módulo 1 — Painel ================= */
+function renderPainel() {
+  const occ = cubagemTotal() / CAP_M3 * 100;
+  const f = S.combustivel;
+  const lh = consumoLh(f.sentido, f.pesoT, f.rpm);
+  const ton = Math.max(pesoTotalKg() / 1000, 0.1);
+  const rsTon = custoDieselViagem() / ton;
+  const dre = calcDRE();
+  const cen = CENARIOS[S.cenario];
+  const kpis = [
+    { label: "Ocupação da balsa", tip: "Cubagem embarcada ÷ cubagem útil do porão",
+      value: fmtNum(occ) + "%", sub: fmtNum(cubagemTotal()) + " m³ de " + CAP_M3 + " m³ úteis",
+      pct: Math.min(occ, 100), cor: occ >= 80 ? "var(--emerald)" : occ >= 55 ? "#f59e0b" : "var(--coral)",
+      orcado: "85%", realizado: fmtNum(occ) + "%", tag: occ >= 80 ? ["tag-ok", "Na meta"] : ["tag-warn", "Abaixo da meta"] },
+    { label: "Consumo de combustível", tip: "Litros por hora no regime atual do simulador",
+      value: fmtNum(lh) + " L/h", sub: fmtBRL(rsTon) + " de diesel por tonelada transportada",
+      pct: Math.min(lh / 160 * 100, 100), cor: lh <= 100 ? "var(--emerald)" : lh <= 130 ? "#f59e0b" : "var(--coral)",
+      orcado: "95 L/h", realizado: fmtNum(lh) + " L/h", tag: lh <= 100 ? ["tag-ok", "Econômico"] : ["tag-bad", "Acima da meta"] },
+    { label: "Margem líquida da viagem", tip: "Lucro do DRE (Módulo 6) sobre a receita total",
+      value: fmtBRL(dre.lucro), sub: "Margem de " + fmtNum(dre.margem, 1) + "% sobre " + fmtBRL(dre.receita),
+      pct: Math.max(Math.min(dre.margem * 3, 100), 0), cor: dre.lucro >= 0 ? "var(--emerald)" : "var(--coral)",
+      orcado: fmtBRL(18500), realizado: fmtBRL(dre.lucro), tag: dre.lucro >= 12000 ? ["tag-ok", "Saudável"] : dre.lucro >= 0 ? ["tag-warn", "Apertada"] : ["tag-bad", "Prejuízo"] },
+    { label: "Nível do rio — régua", tip: "Régua fluviométrica de referência (demonstração)",
+      value: fmtNum(cen.regua, 1) + " m", sub: "Cenário: " + cen.nome + " · calado máx. " + cen.limiteT + " t",
+      pct: cen.regua / 30 * 100, cor: S.cenario === "cheia" ? "var(--emerald)" : S.cenario === "vazante" ? "#f59e0b" : "var(--coral)",
+      orcado: "≥ 24 m", realizado: fmtNum(cen.regua, 1) + " m", tag: S.cenario === "cheia" ? ["tag-ok", "Navegação plena"] : S.cenario === "vazante" ? ["tag-warn", "Atenção"] : ["tag-bad", "Seca crítica"] }
+  ];
+  $("kpiGrid").innerHTML = kpis.map(k => `
+    <div class="card" data-tip="${k.tip}">
+      <div class="kpi-label">${k.label}<span class="tag ${k.tag[0]}">${k.tag[1]}</span></div>
+      <div class="kpi-value">${k.value}</div>
+      <div class="kpi-sub">${k.sub}</div>
+      <div class="bar"><i style="width:${k.pct}%;background:${k.cor}"></i></div>
+      <div class="vs"><span>Orçado <b>${k.orcado}</b></span><span>Realizado <b>${k.realizado}</b></span></div>
+    </div>`).join("");
+  $("timeline").innerHTML = ETAPAS.map((e, i) => `
+    <button class="tl-step ${i < S.etapa ? "done" : i === S.etapa ? "current" : ""}" data-etapa="${i}" data-tip="Clique para marcar esta etapa">
+      <div class="tl-dot">${i < S.etapa ? "✓" : e.ico}</div>
+      <div class="tl-name">${e.nome}</div>
+      <div class="tl-desc">${e.desc}</div>
+    </button>`).join("");
+  document.querySelectorAll(".tl-step").forEach(b => b.addEventListener("click", () => {
+    S.etapa = Number(b.dataset.etapa); save(); renderPainel();
+  }));
+}
+
+/* ================= Módulo 2 — Estufagem ================= */
+function cargoHTML(c) {
+  return `<div class="cargo ${selectedCargo === c.id ? "selected" : ""}" draggable="true" data-cargo="${c.id}"
+      data-tip="${c.zona ? "Clique para devolver ao porto" : "Arraste para uma zona da balsa"}">
+    <div class="c-top"><span class="c-name">${c.nome}</span>
+      <span class="dest" style="background:${DEST_COR[c.destino]}">${c.destino}</span></div>
+    <div class="c-meta"><span class="qr">${c.id}</span> · ${fmtNum(c.peso)} kg · ${c.m3} m³ · ${c.tipo}</div>
+  </div>`;
+}
+function violacoesLIFO() {
+  const out = [];
+  embarcadas().forEach(a => {
+    const za = ZONAS.find(z => z.id === a.zona);
+    embarcadas().forEach(b => {
+      if (a.id === b.id) return;
+      const zb = ZONAS.find(z => z.id === b.zona);
+      // a desce antes de b, mas está atrás de b (mais longe da boca) -> retrabalho
+      if (DESTINOS.indexOf(a.destino) < DESTINOS.indexOf(b.destino) && za.ordem < zb.ordem) {
+        out.push({ a, b });
+      }
+    });
+  });
+  // remove duplicados pelo par destino/zona
+  const seen = new Set();
+  return out.filter(v => {
+    const k = v.a.destino + ">" + v.b.destino + "@" + v.a.zona + "/" + v.b.zona;
+    if (seen.has(k)) return false; seen.add(k); return true;
+  });
+}
+function renderEstufagem() {
+  $("pendingList").innerHTML = S.cargas.filter(c => !c.zona).map(cargoHTML).join("")
+    || '<div class="zone-empty">🎉 Todas as cargas embarcadas!</div>';
+  $("zones").innerHTML = ZONAS.map(z => {
+    const itens = S.cargas.filter(c => c.zona === z.id);
+    const peso = itens.reduce((a, c) => a + c.peso, 0);
+    return `<div class="zone" data-zone="${z.id}">
+      <h4>${z.nome} · ${z.lado}<span>${fmtNum(peso / 1000, 1)} t</span></h4>
+      ${itens.map(cargoHTML).join("") || '<div class="zone-empty">Solte cargas aqui</div>'}
+    </div>`;
+  }).join("");
+
+  // métricas
+  const occ = cubagemTotal() / CAP_M3 * 100;
+  $("mOcc").textContent = fmtNum(occ) + "%";
+  $("mOccBar").style.width = Math.min(occ, 100) + "%";
+  $("mOccBar").style.background = occ > 100 ? "var(--coral)" : occ >= 80 ? "var(--emerald)" : "#f59e0b";
+  $("mOccDetail").textContent = fmtNum(cubagemTotal()) + " m³ embarcados de " + CAP_M3 + " m³ úteis";
+  const pesoT = pesoTotalKg() / 1000, limT = limiteKg() / 1000;
+  $("mWeight").textContent = fmtNum(pesoT, 1) + " t";
+  $("mWeightBar").style.width = Math.min(pesoT / limT * 100, 100) + "%";
+  $("mWeightBar").style.background = pesoT > limT ? "var(--coral)" : pesoT > limT * 0.9 ? "#f59e0b" : "var(--navy3)";
+  $("mWeightDetail").textContent = "Limite de calado (" + CENARIOS[S.cenario].nome + "): " + limT + " t";
+  const bb = embarcadas().filter(c => c.zona.endsWith("-bb")).reduce((a, c) => a + c.peso, 0);
+  const be = embarcadas().filter(c => c.zona.endsWith("-be")).reduce((a, c) => a + c.peso, 0);
+  const tot = Math.max(bb + be, 1);
+  $("balBB").style.width = bb / tot * 100 + "%";
+  $("balBE").style.width = be / tot * 100 + "%";
+  $("balBBVal").textContent = fmtNum(bb / tot * 100) + "%";
+  $("balBEVal").textContent = fmtNum(be / tot * 100) + "%";
+  const dif = Math.abs(bb - be) / tot * 100;
+  $("balHint").textContent = dif <= 10 ? "✅ Embarcação equilibrada (diferença ≤ 10%)."
+    : "⚠️ Diferença de " + fmtNum(dif) + "% entre os lados — redistribua para não adernar.";
+
+  // alertas
+  const alerts = [];
+  violacoesLIFO().forEach(v => alerts.push(
+    `<div class="alert alert-bad">🚨 <span><b>Violação LIFO:</b> “${v.a.nome}” desce em <b>${v.a.destino}</b> (parada anterior), mas está atrás de carga de <b>${v.b.destino}</b>. Em ${v.a.destino} a equipe terá de remexer o porão — retrabalho, atraso e avaria. Mova-a para perto da boca/proa.</span></div>`));
+  if (pesoT > limT) alerts.push(
+    `<div class="alert alert-bad">⛔ <span><b>Calado excedido:</b> ${fmtNum(pesoT, 1)} t embarcadas contra limite de ${limT} t no cenário ${CENARIOS[S.cenario].nome}. Retire ${fmtNum(pesoT - limT, 1)} t ou programe transbordo.</span></div>`);
+  if (occ > 100) alerts.push(
+    `<div class="alert alert-bad">📦 <span><b>Cubagem excedida:</b> ${fmtNum(cubagemTotal())} m³ em porão de ${CAP_M3} m³ úteis.</span></div>`);
+  if (!alerts.length && embarcadas().length) alerts.push(
+    `<div class="alert alert-ok">✅ <span><b>Estufagem aprovada:</b> ordem LIFO respeitada, peso dentro do calado e lados equilibrados. Pronta para soltar as amarras.</span></div>`);
+  $("stowAlerts").innerHTML = alerts.join("");
+  bindCargoEvents();
+}
+function moverCarga(id, zonaId) {
+  const c = S.cargas.find(x => x.id === id);
+  if (!c) return;
+  c.zona = zonaId;
+  if (zonaId && c.status === "porto") c.status = "embarcado";
+  if (!zonaId && c.status === "embarcado") c.status = "porto";
+  selectedCargo = null; save(); renderAll();
+}
+function bindCargoEvents() {
+  document.querySelectorAll(".cargo").forEach(el => {
+    el.addEventListener("dragstart", e => {
+      e.dataTransfer.setData("text/plain", el.dataset.cargo);
+      el.classList.add("dragging");
+    });
+    el.addEventListener("dragend", () => el.classList.remove("dragging"));
+    el.addEventListener("click", () => {
+      const c = S.cargas.find(x => x.id === el.dataset.cargo);
+      if (c.zona) { moverCarga(c.id, null); return; }       // embarcada: clique devolve ao porto
+      selectedCargo = selectedCargo === c.id ? null : c.id;  // pendente: seleciona p/ clicar na zona
+      renderEstufagem();
+    });
+  });
+  document.querySelectorAll(".zone").forEach(z => {
+    z.addEventListener("dragover", e => { e.preventDefault(); z.classList.add("over"); });
+    z.addEventListener("dragleave", () => z.classList.remove("over"));
+    z.addEventListener("drop", e => {
+      e.preventDefault(); z.classList.remove("over");
+      moverCarga(e.dataTransfer.getData("text/plain"), z.dataset.zone);
+    });
+    z.addEventListener("click", () => { if (selectedCargo) moverCarga(selectedCargo, z.dataset.zone); });
+  });
+}
+
+/* ================= Módulo 3 — Volumes ================= */
+function renderVolumes() {
+  const total = S.cargas.length;
+  const entregues = S.cargas.filter(c => c.status === "entregue").length;
+  const ocorr = S.cargas.filter(c => c.status === "ocorrencia").length;
+  $("volSummary").textContent = entregues + " de " + total + " entregues" + (ocorr ? " · " + ocorr + " ocorrência(s)" : "");
+  $("volSummary").className = "tag " + (ocorr ? "tag-bad" : entregues === total ? "tag-ok" : "tag-warn");
+  $("volProgress").style.width = (total ? entregues / total * 100 : 0) + "%";
+  $("volGroups").innerHTML = DESTINOS.map(dest => {
+    const itens = S.cargas.filter(c => c.destino === dest);
+    if (!itens.length) return "";
+    return `<div class="card vol-group">
+      <h3><span class="dest" style="background:${DEST_COR[dest]}">${dest}</span>
+        <span style="font-size:13px;color:var(--slate);font-weight:600">${itens.length} volume(s) · ${fmtNum(itens.reduce((a, c) => a + c.peso, 0))} kg</span></h3>
+      <table><thead><tr><th>Código</th><th>Volume</th><th>Peso</th><th>Cubagem</th><th>Status (clique p/ avançar)</th><th></th></tr></thead>
+      <tbody>${itens.map(c => `<tr>
+        <td><span class="qr">▦ ${c.id}</span></td>
+        <td><b>${c.nome}</b><br><span style="color:var(--slate);font-size:12.5px">${c.tipo}${c.zona ? " · zona " + ZONAS.find(z => z.id === c.zona).nome : " · ainda no porto"}</span></td>
+        <td>${fmtNum(c.peso)} kg</td><td>${c.m3} m³</td>
+        <td><button class="status-btn st-${c.status}" data-status="${c.id}" data-tip="Clique para avançar o status">${STATUS_LABEL[c.status]}</button></td>
+        <td><button class="status-btn st-ocorrencia" data-ocorrencia="${c.id}" data-tip="Registrar avaria ou extravio">⚠️</button></td>
+      </tr>`).join("")}</tbody></table>
+    </div>`;
+  }).join("");
+  document.querySelectorAll("[data-status]").forEach(b => b.addEventListener("click", () => {
+    const c = S.cargas.find(x => x.id === b.dataset.status);
+    if (c.status === "ocorrencia") { c.status = "embarcado"; }
+    else {
+      const i = STATUS.indexOf(c.status);
+      c.status = STATUS[Math.min(i + 1, STATUS.length - 1)];
+      if (c.status === "embarcado" && !c.zona) c.zona = "meio-bb"; // embarque rápido pela lista
+    }
+    save(); renderAll();
+  }));
+  document.querySelectorAll("[data-ocorrencia]").forEach(b => b.addEventListener("click", () => {
+    const c = S.cargas.find(x => x.id === b.dataset.ocorrencia);
+    c.status = c.status === "ocorrencia" ? "embarcado" : "ocorrencia";
+    save(); renderAll();
+  }));
+}
+
+/* ================= Módulo 4 — Combustível ================= */
+function renderCombustivel() {
+  const f = S.combustivel;
+  document.querySelectorAll("#segSentido button").forEach(b =>
+    b.classList.toggle("on", b.dataset.sentido === f.sentido));
+  $("rngPeso").value = f.pesoT; $("rngRpm").value = f.rpm; $("rngDiesel").value = f.diesel;
+  $("outPeso").textContent = f.pesoT + " t";
+  $("outRpm").textContent = fmtNum(f.rpm) + " RPM";
+  $("outDiesel").textContent = "R$ " + fmtNum(f.diesel, 2) + "/L";
+  const lh = consumoLh(f.sentido, f.pesoT, f.rpm);
+  const lhMeta = consumoLh(f.sentido, f.pesoT, 1200);
+  $("fuelLh").textContent = fmtNum(lh) + " L/h";
+  $("fuelDetail").textContent = "Viagem de " + HORAS_VIAGEM + " h " + (f.sentido === "subindo" ? "subindo o rio" : "descendo o rio")
+    + " = " + fmtNum(lh * HORAS_VIAGEM) + " litros ≈ " + fmtBRL(lh * HORAS_VIAGEM * f.diesel) + " de diesel.";
+  $("fuelBar").style.width = Math.min(lh / 180 * 100, 100) + "%";
+  $("fuelBar").style.background = f.rpm <= 1250 ? "var(--emerald)" : f.rpm <= 1450 ? "#f59e0b" : "var(--coral)";
+  $("fuelMeta").textContent = fmtNum(lhMeta) + " L/h (1.200 RPM)";
+  $("fuelReal").textContent = fmtNum(lh) + " L/h (" + fmtNum(f.rpm) + " RPM)";
+  const tag = $("fuelTag");
+  if (f.rpm <= 1250) { tag.className = "tag tag-ok"; tag.textContent = "Na meta econômica"; }
+  else if (f.rpm <= 1450) { tag.className = "tag tag-warn"; tag.textContent = "Acima da meta"; }
+  else { tag.className = "tag tag-bad"; tag.textContent = "Queimando dinheiro"; }
+  const economia = Math.max(lh - lhMeta, 0) * HORAS_VIAGEM * f.diesel;
+  $("fuelSave").textContent = fmtBRL(economia);
+  $("fuelSaveDetail").textContent = economia > 0
+    ? "por viagem, reduzindo de " + fmtNum(f.rpm) + " para 1.200 RPM — sem trocar de motor, só com disciplina de rotação e horímetro conferido."
+    : "Você já está na rotação econômica. É assim que se navega lucrando.";
+  $("fuelSaveCard").style.borderColor = economia > 0 ? "#f3ddae" : "#bfe8d6";
+  $("fuelSaveCard").style.background = economia > 0 ? "#fffaf0" : "var(--emerald-bg)";
+}
+document.querySelectorAll("#segSentido button").forEach(b => b.addEventListener("click", () => {
+  S.combustivel.sentido = b.dataset.sentido; save(); renderAll();
+}));
+[["rngPeso", "pesoT"], ["rngRpm", "rpm"], ["rngDiesel", "diesel"]].forEach(([id, campo]) => {
+  $(id).addEventListener("input", e => {
+    S.combustivel[campo] = Number(e.target.value); save();
+    renderCombustivel(); renderPainel(); renderDRE();
+  });
+});
+
+/* ================= Módulo 5 — Seca ================= */
+function renderSeca() {
+  const cen = CENARIOS[S.cenario];
+  document.querySelectorAll("#segCenario button").forEach(b =>
+    b.classList.toggle("on", b.dataset.cenario === S.cenario));
+  const alerts = [];
+  if (cen.transbordo) alerts.push(
+    `<div class="alert alert-bad">🚤 <span><b>Alerta de transbordo (baldeio):</b> nos trechos rasos entre Tefé e Tabatinga, a balsa não passa carregada. Programe embarcações menores parceiras e avise os clientes de atraso de 12–24 h.</span></div>`);
+  if (pesoTotalKg() > limiteKg()) alerts.push(
+    `<div class="alert alert-warn">⚖️ <span><b>Carga atual acima do calado do cenário:</b> ${fmtNum(pesoTotalKg() / 1000, 1)} t embarcadas × limite de ${cen.limiteT} t. Veja o Módulo 2 para retirar ou transbordar o excedente.</span></div>`);
+  if (!alerts.length) alerts.push(
+    `<div class="alert alert-ok">✅ <span><b>Navegação plena:</b> calado de ${cen.limiteT} t liberado, sem transbordo e sem taxa de seca neste cenário.</span></div>`);
+  $("secaAlerts").innerHTML = alerts.join("");
+  const cards = [
+    { label: "Régua fluviométrica", value: fmtNum(cen.regua, 1) + " m", sub: cen.nome, pct: cen.regua / 30 * 100,
+      cor: S.cenario === "cheia" ? "var(--emerald)" : S.cenario === "vazante" ? "#f59e0b" : "var(--coral)" },
+    { label: "Limite de calado (peso máx.)", value: cen.limiteT + " t", sub: "Aplicado automaticamente no Módulo 2", pct: cen.limiteT / 60 * 100, cor: "var(--navy3)" },
+    { label: "Taxa de seca no frete", value: "+" + fmtNum(cen.taxaSeca * 100) + "%", sub: cen.taxaSeca ? "Gera " + fmtBRL(freteBase() * cen.taxaSeca) + " sobre o frete embarcado" : "Sem taxa neste cenário",
+      pct: cen.taxaSeca / 0.18 * 100, cor: "#f59e0b" },
+    { label: "Transbordo (baldeio)", value: cen.transbordo ? "Necessário" : "Não", sub: cen.transbordo ? "Trechos rasos Tefé → Tabatinga" : "Balsa passa carregada",
+      pct: cen.transbordo ? 100 : 8, cor: cen.transbordo ? "var(--coral)" : "var(--emerald)" }
+  ];
+  $("secaCards").innerHTML = cards.map(k => `
+    <div class="card">
+      <div class="kpi-label">${k.label}</div>
+      <div class="kpi-value" style="font-size:30px">${k.value}</div>
+      <div class="kpi-sub">${k.sub}</div>
+      <div class="bar"><i style="width:${Math.min(k.pct, 100)}%;background:${k.cor}"></i></div>
+    </div>`).join("");
+}
+document.querySelectorAll("#segCenario button").forEach(b => b.addEventListener("click", () => {
+  S.cenario = b.dataset.cenario; save(); renderAll();
+}));
+
+/* ================= Módulo 6 — DRE ================= */
+function calcDRE() {
+  const cen = CENARIOS[S.cenario];
+  const fretes = freteBase();
+  const taxaSeca = fretes * cen.taxaSeca;
+  const passagens = 14800;                       // redário + camarotes (demonstração)
+  const receita = fretes + taxaSeca + passagens;
+  const custos = [
+    ["⛽ Diesel", custoDieselViagem()],
+    ["🏗️ Estiva e carregadores", 4200],
+    ["🍲 Rancho e alimentação da tripulação", 3600],
+    ["🧾 Taxas portuárias e despacho", 1850],
+    ["🔧 Manutenção (rateio por viagem)", 2900],
+    ["👨‍✈️ Tripulação (diárias da viagem)", 9800]
+  ];
+  if (cen.transbordo) custos.push(["🚤 Transbordo na seca (baldeio)", 6500]);
+  const totalCustos = custos.reduce((a, c) => a + c[1], 0);
+  const lucro = receita - totalCustos;
+  return {
+    receitas: [["📦 Fretes de carga", fretes],
+               ...(taxaSeca ? [["🏜️ Taxa de seca", taxaSeca]] : []),
+               ["🎟️ Passagens", passagens]],
+    custos, receita, totalCustos, lucro,
+    margem: receita ? lucro / receita * 100 : 0
+  };
+}
+function dreRows(itens, cor) {
+  const max = Math.max(...itens.map(i => i[1]), 1);
+  return itens.map(([nome, valor]) => `
+    <div class="dre-row">
+      <span>${nome}</span>
+      <div class="dre-bar"><i style="width:${valor / max * 100}%;background:${cor}"></i></div>
+      <span class="dre-val">${fmtBRL(valor)}</span>
+    </div>`).join("");
+}
+function renderDRE() {
+  const d = calcDRE();
+  $("dreReceitas").innerHTML = dreRows(d.receitas, "var(--emerald)")
+    + `<div class="dre-row" style="border-bottom:none"><b>Receita total</b><span></span><span class="dre-val">${fmtBRL(d.receita)}</span></div>`;
+  $("dreCustos").innerHTML = dreRows(d.custos, "var(--coral)")
+    + `<div class="dre-row" style="border-bottom:none"><b>Custo total</b><span></span><span class="dre-val">${fmtBRL(d.totalCustos)}</span></div>`;
+  $("dreLucro").textContent = fmtBRL(d.lucro);
+  $("dreLucro").style.color = d.lucro >= 0 ? "#34d399" : "#fca5a5";
+  $("dreMargin").textContent = "Margem líquida de " + fmtNum(d.margem, 1) + "% · cenário " + CENARIOS[S.cenario].nome
+    + " · " + fmtNum(pesoTotalKg() / 1000, 1) + " t embarcadas";
+}
+
+/* ================= Render geral ================= */
+function renderAll() {
+  renderConsultoria();
+  renderPainel();
+  renderEstufagem();
+  renderVolumes();
+  renderCombustivel();
+  renderSeca();
+  renderDRE();
+}
+renderAll();
+</script>
+</body>
+</html>
