@@ -56,17 +56,22 @@ a interface apenas esconde o que o papel não usa.
 ## Matriz rápida
 | Módulo | Dono | Comandante | Conferente | Bilheteiro |
 |---|---|---|---|---|
-| Painel Executivo | ✅ edita | ✅ edita etapa | 👀 consulta | 👀 consulta |
+| Painel | ✅ edita | ✅ etapa e saída | 👀 | 👀 |
+| Recebimento & Bipagem | ✅ | — | ✅ | ✅ (não embarca) |
 | Estufagem LIFO | ✅ | 👀 | ✅ | — |
-| Volumes & Entregas | ✅ | — | ✅ | ✅ (seu porto) |
+| Volumes & Entregas | ✅ | 👀 | ✅ | ✅ |
+| Passagens | ✅ | 👀 | — | ✅ |
 | Combustível | ✅ | ✅ | — | — |
-| Contingência Seca | ✅ | ✅ | — | — |
-| DRE por Viagem | ✅ | — | — | — |
+| Rio & Seca | ✅ | ✅ | — | — |
+| DRE da Viagem | ✅ | — | — | — |
+| Histórico / fechar viagem | ✅ | 👀 | — | — |
+| Rastrear | ✅ | ✅ | ✅ | ✅ |
+| Configurações / Equipe | ✅ | — | — | — |
 
-## Como os 4 entram (quando o Supabase estiver ligado)
-1. Dono cria a empresa e convida os outros 3 por e-mail (Supabase Auth).
-2. Cada convidado recebe um registro em `perfis` com seu papel.
-3. Todos abrem o mesmo link (Lovable publicado ou GitHub Pages), instalam no
-   celular como app (PWA) e trabalham na mesma viagem, cada um na sua tela.
-4. Sem sinal no rio: o app abre offline e guarda as alterações no aparelho;
-   a sincronização completa entra na fase seguinte do produto.
+## Como os 4 entram (já funcionando)
+1. Dono cria a conta e a empresa no app (vira Dono).
+2. Em **Equipe**, gera um código de convite para cada função e envia pelo WhatsApp.
+3. Cada pessoa cria a conta e entra com o código: o papel vem do banco, não dá
+   para trocar pela tela.
+4. Sem sinal no rio: o app abre offline, guarda tudo no aparelho e sincroniza
+   quando o sinal volta, juntando as alterações de cada pessoa item por item.

@@ -1,0 +1,159 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { estadoVazio, mesclar, migrar, seed, type Estado } from './domain';
+import { supabase } from './supabase';
+
+/* Estado da viagem:
+   - sempre salvo no aparelho (abre e funciona sem sinal no rio);
+   - no modo com login, enviado ao banco quando há sinal e recebido ao vivo
+     das outras pessoas; as cópias são juntadas item a item (domain.mesclar). */
+
+export type StatusSync = 'local' | 'sincronizado' | 'enviando' | 'pendente' | 'sem-sinal' | 'erro';
+
+const chaveLocal = (empresaId: string | null) => (empresaId ? `navegagestao-v3-${empresaId}` : 'navegagestao-demo-v3');
+
+function lerLocal(empresaId: string | null): Estado | null {
+  try {
+    const raw = localStorage.getItem(chaveLocal(empresaId));
+    if (raw) return migrar(JSON.parse(raw));
+    if (!empresaId) {
+      const antigo = localStorage.getItem('navegagestao-am-v2'); // dados do protótipo anterior
+      if (antigo) return migrar(JSON.parse(antigo));
+    }
+  } catch { /* dados corrompidos: começa do zero */ }
+  return null;
+}
+
+function gravarLocal(empresaId: string | null, s: Estado): string | null {
+  try {
+    localStorage.setItem(chaveLocal(empresaId), JSON.stringify(s));
+    return null;
+  } catch {
+    return 'A memória do navegador encheu. Faça um backup (Configurações) e feche a viagem para liberar espaço.';
+  }
+}
+
+export function useEstado(empresaId: string | null, nomeEmpresa?: string | null) {
+  const online = empresaId !== null && supabase !== null;
+  const [S, setS] = useState<Estado>(() => lerLocal(empresaId) ?? (empresaId ? estadoVazio() : seed()));
+  const [status, setStatus] = useState<StatusSync>(online ? 'pendente' : 'local');
+  const [erro, setErro] = useState<string | null>(null);
+  const [carregado, setCarregado] = useState(!online);
+  const ultimoRemoto = useRef<string>(''); // JSON da última versão igual à do banco
+  const enviando = useRef(false);
+  const SRef = useRef(S);
+  SRef.current = S;
+
+  // troca de empresa (login/logout): recarrega a cópia local certa
+  useEffect(() => {
+    setS(lerLocal(empresaId) ?? (empresaId ? estadoVazio() : seed()));
+    setCarregado(!online);
+    setStatus(online ? 'pendente' : 'local');
+    ultimoRemoto.current = '';
+  }, [empresaId, online]);
+
+  // salva no aparelho a cada mudança
+  useEffect(() => {
+    const e = gravarLocal(empresaId, S);
+    if (e) setErro(e);
+  }, [S, empresaId]);
+
+  const puxar = useCallback(async (substituir = false) => {
+    if (!online || !supabase || !empresaId) return;
+    if (!navigator.onLine) { setStatus('sem-sinal'); setCarregado(true); return; }
+    try {
+      const { data, error } = await supabase.from('viagem_estado').select('dados').eq('empresa_id', empresaId).maybeSingle();
+      if (error) throw error;
+      if (data?.dados) {
+        const remoto = migrar(data.dados);
+        ultimoRemoto.current = JSON.stringify(remoto);
+        setS((local) => {
+          if (substituir || local.atualizadoEm === 0) return remoto;
+          return mesclar(local, remoto);
+        });
+      } else {
+        // empresa nova: começa a viagem com o nome da empresa
+        setS((local) => (local.atualizadoEm === 0 && nomeEmpresa
+          ? { ...local, config: { ...local.config, empresa: nomeEmpresa, atualizadoEm: Date.now() }, atualizadoEm: Date.now() }
+          : local));
+      }
+      setCarregado(true);
+    } catch (e) {
+      setCarregado(true);
+      setStatus(navigator.onLine ? 'erro' : 'sem-sinal');
+      setErro(e instanceof Error ? e.message : String(e));
+    }
+  }, [online, empresaId, nomeEmpresa]);
+
+  const enviar = useCallback(async () => {
+    if (!online || !supabase || !empresaId || enviando.current) return;
+    const atual = SRef.current;
+    const json = JSON.stringify(atual);
+    if (json === ultimoRemoto.current) { setStatus('sincronizado'); return; }
+    if (!navigator.onLine) { setStatus('sem-sinal'); return; }
+    enviando.current = true;
+    setStatus('enviando');
+    try {
+      const { error } = await supabase.from('viagem_estado').upsert({ empresa_id: empresaId, dados: atual });
+      if (error) throw error;
+      ultimoRemoto.current = json;
+      setErro(null);
+      setStatus(JSON.stringify(SRef.current) === json ? 'sincronizado' : 'pendente');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
+      if (/configura|fechar a viagem/i.test(msg)) {
+        // o banco recusou uma alteração que este papel não pode fazer: volta para a versão do banco
+        setErro(msg);
+        await puxar(true);
+      } else {
+        setErro(/fetch|network/i.test(msg) ? null : msg);
+        setStatus(navigator.onLine ? 'erro' : 'sem-sinal');
+      }
+    } finally {
+      enviando.current = false;
+    }
+  }, [online, empresaId, puxar]);
+
+  // primeira carga + tempo real + volta do sinal
+  useEffect(() => {
+    if (!online || !supabase || !empresaId) return;
+    puxar();
+    const canal = supabase
+      .channel(`viagem-${empresaId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'viagem_estado', filter: `empresa_id=eq.${empresaId}` }, () => { puxar(); })
+      .subscribe();
+    const aoVoltar = () => { puxar().then(enviar); };
+    const aoSair = () => setStatus('sem-sinal');
+    const aoFocar = () => { if (document.visibilityState === 'visible') puxar(); };
+    window.addEventListener('online', aoVoltar);
+    window.addEventListener('offline', aoSair);
+    document.addEventListener('visibilitychange', aoFocar);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') enviar(); }, 20000);
+    return () => {
+      supabase!.removeChannel(canal);
+      window.removeEventListener('online', aoVoltar);
+      window.removeEventListener('offline', aoSair);
+      document.removeEventListener('visibilitychange', aoFocar);
+      clearInterval(t);
+    };
+  }, [online, empresaId, puxar, enviar]);
+
+  // envia 1 s depois da última mudança
+  useEffect(() => {
+    if (!online || !carregado) return;
+    if (JSON.stringify(S) === ultimoRemoto.current) { setStatus('sincronizado'); return; }
+    setStatus(navigator.onLine ? 'pendente' : 'sem-sinal');
+    const t = setTimeout(enviar, 1000);
+    return () => clearTimeout(t);
+  }, [S, online, carregado, enviar]);
+
+  /** Aplica uma alteração e carimba a hora (base da junção entre aparelhos). */
+  const atualizar = useCallback((fn: (s: Estado) => Estado) => {
+    setS((s) => ({ ...fn(s), atualizadoEm: Math.max(Date.now(), s.atualizadoEm + 1) }));
+  }, []);
+
+  const substituir = useCallback((novo: Estado) => {
+    setS({ ...novo, atualizadoEm: Date.now() });
+  }, []);
+
+  return { S, atualizar, substituir, status, erro, limparErro: () => setErro(null), carregado, sincronizarAgora: () => puxar().then(enviar) };
+}

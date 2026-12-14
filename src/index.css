@@ -177,4 +177,94 @@ nav button{min-height:48px;font-size:14.5px}
 .barcode{display:flex;align-items:stretch;gap:1.5px;height:64px;margin:14px 0 6px;background:#fff;padding:6px;border:1px solid var(--line);border-radius:8px}
 .barcode i{display:block;background:#111}
 @media(max-width:560px){.form-grid{grid-template-columns:1fr}}
-@media print{body *{visibility:hidden}.etiqueta,.etiqueta *{visibility:visible}.etiqueta{position:absolute;inset:0;border:none}}
+@media print{body.imprime-etiqueta *{visibility:hidden}body.imprime-etiqueta .etiqueta,body.imprime-etiqueta .etiqueta *{visibility:visible}body.imprime-etiqueta .etiqueta{position:absolute;left:0;top:0;width:100mm;border:none;box-shadow:none}body.imprime-modal *{visibility:hidden}body.imprime-modal .modal,body.imprime-modal .modal *{visibility:visible}body.imprime-modal .modal{position:absolute;left:0;top:0}}
+
+/* --- v1.0: componentes novos --- */
+.form-grid label:first-child{grid-column:auto}
+.form-grid .cheio{grid-column:1/-1}
+.form-grid.tres{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.form-grid input:disabled,.form-grid select:disabled{opacity:.65;cursor:not-allowed}
+.card-t{font-size:16px;margin-bottom:12px}
+.btn-primario{background:var(--navy3);color:#fff}
+.btn-primario:hover{background:var(--navy)}
+.btn-primario:disabled,.btn-linha:disabled{opacity:.5;cursor:not-allowed}
+.btn-linha{background:#fff;color:var(--navy);border:1.5px solid var(--line)}
+.btn-linha:hover{border-color:#9fc0dc}
+.btn-linha.perigo{color:var(--coral);border-color:#f5c6bd}
+.btn.arquivo{display:inline-flex;align-items:center;cursor:pointer;position:relative}
+.btn.arquivo input{position:absolute;inset:0;opacity:0;cursor:pointer}
+a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.botoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.mini{border:1px solid var(--line);background:#fff;color:var(--navy);border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:700;min-height:34px}
+.mini:hover{border-color:#9fc0dc}
+.mini.perigo{color:var(--coral);border-color:#f5c6bd}
+.mini:disabled{opacity:.4;cursor:not-allowed}
+.acoes{white-space:nowrap}
+.acoes .mini{margin:2px}
+.link{background:none;border:none;color:var(--navy3);text-decoration:underline;font-size:13.5px;margin-top:10px;padding:6px 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.chips button{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:7px 12px;font-size:13px;font-weight:700;color:var(--slate);min-height:38px}
+.chips button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.linha-entre{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.filtros{display:flex;flex-direction:column;gap:4px;margin-top:12px}
+.tabela-rolagem{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tabela-rolagem table{min-width:560px}
+tr.riscado td{opacity:.5;text-decoration:line-through}
+.texto-perigo,.texto-perigo b{color:var(--coral)!important}
+.pilha-alertas{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+.pendencias{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.pendencias .alert{border:none;text-align:left;width:100%;cursor:pointer;font-family:inherit}
+.rotulo{font-size:13px;font-weight:700;color:var(--slate);margin:14px 0 6px}
+.zone.alvo{border-color:#f59e0b;cursor:pointer}
+.cargo.com-ocorrencia{border-color:#f5c6bd;background:var(--coral-bg)}
+.status-btn:disabled{cursor:default;transform:none}
+.dre-row.sem-linha{border-bottom:none}
+.dre-total-t{font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#b9cddd}
+.tabela-edicao input{border:1.5px solid var(--line);border-radius:8px;padding:8px;font-size:14px;width:100%;min-width:70px;font-family:inherit}
+.tabela-edicao td:first-child{display:flex;align-items:center;gap:6px;min-width:150px}
+.ponto{width:12px;height:12px;border-radius:50%;flex-shrink:0}
+.linha-custo{display:grid;grid-template-columns:1fr 130px auto;gap:8px;margin-bottom:8px}
+.linha-custo input{border:1.5px solid var(--line);border-radius:10px;padding:10px;font-size:14.5px;font-family:inherit;width:100%}
+.etq-codigo{text-align:center;font-family:ui-monospace,Consolas,monospace;font-weight:800;letter-spacing:3px;font-size:18px}
+.barcode{display:block;height:auto;padding:8px}
+.barcode svg{display:block;width:100%;height:64px}
+.convite{margin-top:14px;padding:14px;border:2px dashed var(--navy3);border-radius:12px;text-align:center}
+.usuario{color:#dbe7f2;font-size:13.5px;font-weight:700;align-self:center}
+header button.online-pill,header button.offline-pill{font-family:inherit;cursor:pointer}
+/* Modal */
+.modal-fundo{position:fixed;inset:0;background:rgba(10,31,51,.55);z-index:100;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow-y:auto}
+.modal{background:#fff;border-radius:16px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+.modal-topo{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.modal-topo h3{font-size:18px}
+.fechar{background:#f1f5f9;border:none;border-radius:50%;width:36px;height:36px;font-size:16px}
+.assinatura{width:100%;height:auto;border:2px dashed #b9cddd;border-radius:10px;touch-action:none;background:#fff;display:block;margin-bottom:6px}
+.foto-previa{max-width:100%;border-radius:10px;margin-top:10px;border:1px solid var(--line);display:block}
+.camera{width:100%;border-radius:12px;background:#000;max-height:60vh}
+/* Toast */
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:200;max-width:min(560px,92vw);box-shadow:0 10px 30px rgba(10,31,51,.3);cursor:pointer;animation:fade .2s ease}
+/* Acesso */
+.acesso{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(140deg,var(--navy),var(--navy3))}
+.acesso-card{background:#fff;border-radius:18px;padding:26px;width:100%;max-width:420px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.acesso-card .logo h1{color:var(--navy)}
+.acesso-card .logo p{color:var(--slate)}
+.acesso-card .logo-mark{background:var(--ice)}
+.acesso-card hr{border:none;border-top:1px solid var(--line);margin:16px 0}
+.acesso-card .seg button{min-width:0}
+.publico main{max-width:640px}
+@media(max-width:760px){
+  header{padding:10px 12px;gap:8px}
+  .route-pill{display:none}
+  .header-actions{margin-left:0;width:100%}
+  .header-actions .btn,.role-select{flex:1;min-width:0;font-size:12.5px;padding:8px}
+  .logo h1{font-size:17px}
+  .kpi-value{font-size:28px}
+  .big-number{font-size:34px}
+  .linha-custo{grid-template-columns:1fr 100px auto}
+  .modal-fundo{padding:0}
+  .modal{border-radius:0;min-height:100%}
+}
+@media print{
+  header,nav,.toast,.modal-topo,.btn,.mini{display:none!important}
+  .modal-fundo{position:static;background:none;padding:0}
+  .modal{box-shadow:none}
+}
