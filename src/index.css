@@ -160,3 +160,21 @@
   .timeline{overflow-x:auto}
   .tl-step{min-width:96px}
 }
+
+/* --- Refinamento executivo + recebimento/bipagem --- */
+body{font-size:15.5px}
+.card{border-radius:16px}
+.btn{min-height:44px}
+nav button{min-height:48px;font-size:14.5px}
+.mod-head h2{letter-spacing:-.3px}
+.kpi-value{letter-spacing:-.5px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form-grid label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--slate)}
+.form-grid label:first-child{grid-column:1/-1}
+.form-grid input,.form-grid select,.scan-input{border:1.5px solid var(--line);border-radius:11px;padding:12px;font-size:15px;font-family:inherit;color:var(--navy);background:#fbfcfe;min-height:48px;width:100%}
+.form-grid input:focus,.form-grid select:focus,.scan-input:focus{outline:none;border-color:var(--navy3);box-shadow:0 0 0 3px rgba(18,58,92,.15)}
+.etiqueta{border:2px dashed var(--navy3)}
+.barcode{display:flex;align-items:stretch;gap:1.5px;height:64px;margin:14px 0 6px;background:#fff;padding:6px;border:1px solid var(--line);border-radius:8px}
+.barcode i{display:block;background:#111}
+@media(max-width:560px){.form-grid{grid-template-columns:1fr}}
+@media print{body *{visibility:hidden}.etiqueta,.etiqueta *{visibility:visible}.etiqueta{position:absolute;inset:0;border:none}}

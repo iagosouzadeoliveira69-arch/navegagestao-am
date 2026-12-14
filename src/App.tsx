@@ -1,9 +1,9 @@
 import type React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  CAP_M3, CENARIOS, DESTINOS, DEST_COR, ETAPAS, HORAS_VIAGEM, PAPEIS, STATUS_LABEL, ZONAS,
+  CAP_M3, CAP_ZONA_M3, CENARIOS, DESTINOS, DEST_COR, ETAPAS, FRETE_KG, FRETE_M3, HORAS_VIAGEM, PAPEIS, STATUS_LABEL, ZONAS,
   calcDRE, consumoLh, cubagemTotal, embarcadas, fmtBRL, fmtNum, freteBase, limiteKg,
-  pesoTotalKg, seed, violacoesLIFO,
+  pesoTotalKg, seed, valorFreteCarga, violacoesLIFO,
   type Carga, type Cenario, type Estado, type Papel,
 } from './lib/domain';
 import { modoOnline } from './lib/supabase';
@@ -11,6 +11,7 @@ import { modoOnline } from './lib/supabase';
 const KEY = 'navegagestao-am-v2';
 const MODULOS = [
   { id: 'painel', ico: '📊', nome: 'Painel Executivo' },
+  { id: 'recebimento', ico: '🏷️', nome: 'Recebimento & Bipagem' },
   { id: 'estufagem', ico: '🧩', nome: 'Estufagem LIFO' },
   { id: 'volumes', ico: '📦', nome: 'Volumes & Entregas' },
   { id: 'combustivel', ico: '⛽', nome: 'Combustível' },
@@ -218,6 +219,13 @@ export default function App() {
                     onDrop={(e) => { e.preventDefault(); setZonaSobre(null); moverCarga(e.dataTransfer.getData('text/plain'), z.id); }}
                     onClick={() => { if (selecionada) moverCarga(selecionada, z.id); }}>
                     <h4>{z.nome} · {z.lado}<span>{fmtNum(itens.reduce((a, c) => a + c.peso, 0) / 1000, 1)} t</span></h4>
+                    <div className="bar" style={{ margin: '0 0 4px', height: 7 }}>
+                      <i style={{ width: Math.min(itens.reduce((a, c) => a + c.m3, 0) / CAP_ZONA_M3 * 100, 100) + '%', background: itens.reduce((a, c) => a + c.m3, 0) > CAP_ZONA_M3 ? 'var(--coral)' : 'var(--emerald)' }} />
+                    </div>
+                    <div className="vs" style={{ marginBottom: 8 }}>
+                      <span>{fmtNum(itens.reduce((a, c) => a + c.m3, 0), 1)} / {fmtNum(CAP_ZONA_M3)} m³</span>
+                      <span>livre: <b>{fmtNum(Math.max(CAP_ZONA_M3 - itens.reduce((a, c) => a + c.m3, 0), 0), 1)} m³</b></span>
+                    </div>
                     {itens.map(cartaoCarga)}
                     {!itens.length && <div className="zone-empty">Solte cargas aqui</div>}
                   </div>
@@ -249,6 +257,14 @@ export default function App() {
                 <span>🟠 Boreste <b>{fmtNum((be / totLados) * 100)}%</b></span>
               </div>
               <p className="hint">{difLados <= 10 ? '✅ Embarcação equilibrada (diferença ≤ 10%).' : `⚠️ Diferença de ${fmtNum(difLados)}% entre os lados — redistribua para não adernar.`}</p>
+            </div>
+          </div>
+          <div className="card" style={{ marginTop: 16 }}>
+            <h3 style={{ fontSize: 16, marginBottom: 6 }}>🔍 Raio-X dos espaços da embarcação</h3>
+            <p className="hint" style={{ margin: '0 0 10px' }}>Cada compartimento com ocupação e espaço livre. Ordem de saída: <b>boca/proa sai primeiro</b> (primeira parada), <b>fundo/popa sai por último</b> (última parada). Amanhã, com a foto da planta real da Samaúma, estes compartimentos viram o desenho fiel da embarcação.</p>
+            <div className="vs">
+              <span>Espaço livre total: <b>{fmtNum(Math.max(CAP_M3 - cubagemTotal(S), 0), 1)} m³</b> de {CAP_M3} m³</span>
+              <span>Valor já embarcado: <b>{fmtBRL(embarcadas(S).reduce((a, c) => a + valorFreteCarga(c), 0))}</b></span>
             </div>
           </div>
         </div>
@@ -481,8 +497,169 @@ export default function App() {
     </section>
   );
 
+
+  /* ---------------- Módulo Recebimento & Bipagem ---------------- */
+  const [form, setForm] = useState({ nome: '', destino: 'Coari', recebedor: '', peso: '', comprimento: '', largura: '', altura: '', tipo: 'caixa' as Carga['tipo'] });
+  const [ultimaEtiqueta, setUltimaEtiqueta] = useState<Carga | null>(null);
+  const [codigoBipado, setCodigoBipado] = useState('');
+  const [avisoBip, setAvisoBip] = useState('');
+  const cubagemForm = (Number(form.comprimento) || 0) * (Number(form.largura) || 0) * (Number(form.altura) || 0);
+  const previaFrete = Math.max((Number(form.peso) || 0) * FRETE_KG[form.destino], cubagemForm * FRETE_M3[form.destino]);
+
+  const codigoBarras = (codigo: string) => (
+    <div className="barcode" aria-label={`Código de barras ${codigo}`}>
+      {codigo.split('').flatMap((ch, i) => {
+        const n = ch.charCodeAt(0);
+        return [0, 1, 2].map((k) => (
+          <i key={i + '-' + k} style={{ width: ((n >> k) % 3) + 1, opacity: (n + k) % 4 === 0 ? 0.15 : 1 }} />
+        ));
+      })}
+    </div>
+  );
+
+  function registrarRecebimento() {
+    if (!papel.podeEditar.includes('recebimento')) return;
+    if (!form.nome.trim() || !(Number(form.peso) > 0)) { setAvisoBip('⚠️ Informe ao menos a mercadoria e o peso para gerar a etiqueta.'); return; }
+    const numero = 1000 + S.cargas.length + 1;
+    const nova: Carga = {
+      id: 'NG-' + numero,
+      nome: form.nome.trim(),
+      destino: form.destino,
+      recebedor: form.recebedor.trim() || 'Retirada no porto — ' + form.destino,
+      peso: Number(form.peso),
+      m3: Math.max(Math.round(cubagemForm * 100) / 100, 0.01),
+      tipo: form.tipo,
+      zona: null,
+      status: 'porto',
+    };
+    setS((s) => ({ ...s, cargas: [...s.cargas, nova] }));
+    setUltimaEtiqueta(nova);
+    setAvisoBip(`✅ Etiqueta ${nova.id} gerada e volume mapeado para ${nova.destino}. Cole no volume e bipe na entrada e na saída.`);
+    setForm({ ...form, nome: '', recebedor: '', peso: '', comprimento: '', largura: '', altura: '' });
+  }
+
+  function bipar() {
+    const codigo = codigoBipado.trim().toUpperCase();
+    const c = S.cargas.find((x) => x.id === codigo);
+    if (!c) { setAvisoBip(`❌ Código ${codigo || '(vazio)'} não encontrado. Confira a etiqueta e bipe de novo.`); return; }
+    if (c.status === 'porto') {
+      setS((s) => ({ ...s, cargas: s.cargas.map((x) => x.id === c.id ? { ...x, status: 'embarcado' as const, zona: x.zona ?? 'meio-bb' } : x) }));
+      setAvisoBip(`🔊 BIP! ${c.id} — ${c.nome} EMBARCADO para ${c.destino}. Recebedor: ${c.recebedor ?? '—'}.`);
+    } else if (c.status === 'embarcado') {
+      setS((s) => ({ ...s, cargas: s.cargas.map((x) => x.id === c.id ? { ...x, status: 'entregue' as const } : x) }));
+      setAvisoBip(`🔊 BIP! ${c.id} — ${c.nome} ENTREGUE em ${c.destino} para ${c.recebedor ?? 'recebedor'}. Canhoto registrado, faturamento liberado.`);
+    } else {
+      setAvisoBip(`ℹ️ ${c.id} já está como "${STATUS_LABEL[c.status]}". Nada foi alterado.`);
+    }
+    setCodigoBipado('');
+  }
+
+  const totaisDestino = DESTINOS.map((dest) => {
+    const itens = S.cargas.filter((c) => c.destino === dest);
+    const peso = itens.reduce((a, c) => a + c.peso, 0);
+    const m3 = itens.reduce((a, c) => a + c.m3, 0);
+    const valor = itens.reduce((a, c) => a + valorFreteCarga(c), 0);
+    return { dest, qtd: itens.length, peso, m3, valor, porM3: m3 ? valor / m3 : 0, porTon: peso ? valor / (peso / 1000) : 0 };
+  }).sort((a, b) => b.porM3 - a.porM3);
+
+  const recebimento = (
+    <section className="module active">
+      <div className="mod-head">
+        <h2>Recebimento, Etiquetagem & Bipagem</h2>
+        <p>No ato do recebimento, o volume ganha <b>código e etiqueta</b> com destino, recebedor e valor calculado pelo <b>maior entre peso e cubagem</b>. Depois é só <b>bipar na entrada e na saída</b>: tudo fica mapeado em quantidade, peso, volume e reais.</p>
+      </div>
+      {notaConsultoria(
+        'etiqueta com endereço e valor na entrada elimina carga "sem dono", cobrança no olho e discussão na entrega.',
+        'base de dados por destino e cliente mostra o que é mais viável carregar e sustenta preço e contrato.')}
+      {avisoBip && <div className="alert alert-ok" style={{ marginBottom: 16 }}><span>{avisoBip}</span></div>}
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))', alignItems: 'start' }}>
+        <div className="card">
+          <h3 style={{ fontSize: 16, marginBottom: 14 }}>🏷️ Receber mercadoria e gerar etiqueta</h3>
+          <div className="form-grid">
+            <label>Mercadoria<input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} placeholder="Ex.: Fardos de arroz 50kg" /></label>
+            <label>Destino (endereçamento)
+              <select value={form.destino} onChange={(e) => setForm({ ...form, destino: e.target.value })}>
+                {DESTINOS.map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+            </label>
+            <label>Quem vai receber<input value={form.recebedor} onChange={(e) => setForm({ ...form, recebedor: e.target.value })} placeholder="Nome / comércio do recebedor" /></label>
+            <label>Tipo
+              <select value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value as Carga['tipo'] })}>
+                <option value="caixa">Caixa</option><option value="fardo">Fardo</option>
+                <option value="pesada">Pesada</option><option value="frágil">Frágil</option>
+              </select>
+            </label>
+            <label>Peso (kg)<input type="number" min="0" value={form.peso} onChange={(e) => setForm({ ...form, peso: e.target.value })} placeholder="0" /></label>
+            <label>Comprimento (m)<input type="number" min="0" step="0.01" value={form.comprimento} onChange={(e) => setForm({ ...form, comprimento: e.target.value })} placeholder="0,00" /></label>
+            <label>Largura (m)<input type="number" min="0" step="0.01" value={form.largura} onChange={(e) => setForm({ ...form, largura: e.target.value })} placeholder="0,00" /></label>
+            <label>Altura (m)<input type="number" min="0" step="0.01" value={form.altura} onChange={(e) => setForm({ ...form, altura: e.target.value })} placeholder="0,00" /></label>
+          </div>
+          <div className="vs" style={{ margin: '14px 0' }}>
+            <span>Cubagem: <b>{fmtNum(cubagemForm, 2)} m³</b></span>
+            <span>Valor do frete: <b>{fmtBRL(previaFrete)}</b></span>
+          </div>
+          <button className="btn btn-consultoria" style={{ width: '100%', padding: 14 }} onClick={registrarRecebimento}>
+            Gerar código e etiqueta
+          </button>
+          <p className="hint">Valor pelo maior entre peso ({fmtBRL(FRETE_KG[form.destino])}/kg) e cubagem ({fmtBRL(FRETE_M3[form.destino])}/m³) para {form.destino} — precisão sem discussão.</p>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="card">
+            <h3 style={{ fontSize: 16, marginBottom: 12 }}>🔊 Bipar entrada / saída</h3>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <input className="scan-input" value={codigoBipado} placeholder="Bipe ou digite o código (ex.: NG-1006)"
+                onChange={(e) => setCodigoBipado(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') bipar(); }} />
+              <button className="btn btn-consultoria" onClick={bipar}>Bipar</button>
+            </div>
+            <p className="hint">Leitor de código de barras USB/Bluetooth funciona como teclado: bipe e o sistema avança o status sozinho — no porto vira <b>embarcado</b>, embarcado vira <b>entregue com canhoto</b>. Câmera do celular entra na fase seguinte.</p>
+          </div>
+
+          {ultimaEtiqueta && (
+            <div className="card etiqueta">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <b style={{ fontSize: 18 }}>{ultimaEtiqueta.destino.toUpperCase()}</b>
+                <span className="dest" style={{ background: DEST_COR[ultimaEtiqueta.destino] }}>{ultimaEtiqueta.tipo}</span>
+              </div>
+              <div style={{ fontSize: 15, marginTop: 4 }}>{ultimaEtiqueta.nome}</div>
+              <div className="kpi-sub">Recebedor: <b>{ultimaEtiqueta.recebedor}</b></div>
+              <div className="kpi-sub">{fmtNum(ultimaEtiqueta.peso)} kg · {fmtNum(ultimaEtiqueta.m3, 2)} m³ · Frete <b>{fmtBRL(valorFreteCarga(ultimaEtiqueta))}</b></div>
+              {codigoBarras(ultimaEtiqueta.id)}
+              <div style={{ textAlign: 'center', fontFamily: 'ui-monospace,Consolas,monospace', fontWeight: 800, letterSpacing: 3 }}>{ultimaEtiqueta.id}</div>
+              <button className="btn btn-ghost" style={{ width: '100%', marginTop: 12, color: 'var(--navy)', borderColor: 'var(--line)' }}
+                onClick={() => window.print()}>🖨️ Imprimir etiqueta</button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h3 style={{ fontSize: 16, marginBottom: 6 }}>🗺️ Tudo mapeado — balanço por destino e viabilidade</h3>
+        <p className="hint" style={{ margin: '0 0 12px' }}>O que está sendo transportado, em quantidade, peso, volume e valor. Ordenado pelo que rende mais por m³ de porão — é assim que o dono enxerga o que é mais e menos viável levar.</p>
+        <table>
+          <thead><tr><th>Destino</th><th>Volumes</th><th>Peso</th><th>Cubagem</th><th>Valor do frete</th><th>R$/m³</th><th>R$/ton</th><th>Viabilidade</th></tr></thead>
+          <tbody>
+            {totaisDestino.map((t, i) => (
+              <tr key={t.dest}>
+                <td><span className="dest" style={{ background: DEST_COR[t.dest] }}>{t.dest}</span></td>
+                <td>{t.qtd}</td><td>{fmtNum(t.peso)} kg</td><td>{fmtNum(t.m3, 1)} m³</td>
+                <td><b>{fmtBRL(t.valor)}</b></td><td>{fmtBRL(t.porM3)}</td><td>{fmtBRL(t.porTon)}</td>
+                <td>{i === 0 ? <span className="tag tag-ok">▲ Mais viável</span> : i === totaisDestino.length - 1 ? <span className="tag tag-warn">▼ Menos viável</span> : <span className="tag tag-ok">Viável</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="vs" style={{ marginTop: 12 }}>
+          <span>Total mapeado: <b>{S.cargas.length} volumes · {fmtNum(S.cargas.reduce((a, c) => a + c.peso, 0))} kg · {fmtNum(S.cargas.reduce((a, c) => a + c.m3, 0), 1)} m³</b></span>
+          <span>Valor em transporte: <b>{fmtBRL(S.cargas.reduce((a, c) => a + valorFreteCarga(c), 0))}</b></span>
+        </div>
+      </div>
+    </section>
+  );
+
   const telas: Record<string, React.ReactElement> = {
-    painel, estufagem, volumes, combustivel, seca, dre: dreMod,
+    painel, recebimento, estufagem, volumes, combustivel, seca, dre: dreMod,
   };
 
   return (
