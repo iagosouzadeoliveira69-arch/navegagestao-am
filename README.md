@@ -55,12 +55,14 @@ próprios dados (RLS no Supabase).
   As chaves públicas estão em `.env.production` (seguras no navegador; o acesso é
   controlado pelas regras do banco). O esquema completo está em `supabase/schema.sql`.
 
-## Configuração única (2 cliques, feita pelo dono da conta)
-1. **GitHub Pages:** no repositório, *Settings → Pages → Build and deployment →
-   Source: GitHub Actions*. Depois disso, cada alteração enviada ao GitHub publica sozinha.
-2. **Supabase:** em *Authentication → Sign In / Providers → Email*, desligue
+## Publicação
+Cada alteração enviada à branch `main` roda os testes, gera o app e publica na
+branch `gh-pages`, que o GitHub Pages serve (workflow `.github/workflows/pages.yml`).
+
+## Configuração única no Supabase (feita pelo dono da conta)
+1. **Supabase:** em *Authentication → Sign In / Providers → Email*, desligue
    **Confirm email** (o e-mail grátis do Supabase só entrega para membros da conta).
-   Em *Authentication → URL Configuration*, coloque o endereço do app em **Site URL**.
+2. Em *Authentication → URL Configuration*, coloque o endereço do app em **Site URL**.
 
 ## Primeiro uso
 1. O dono abre o app, cria a conta e escolhe **Sou o dono** → informa o nome da empresa.
