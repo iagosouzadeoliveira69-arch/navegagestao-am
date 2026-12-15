@@ -19,6 +19,7 @@ export interface Canhoto {
   assinatura?: string; // imagem (data URL) pequena
   foto?: string; // imagem (data URL) comprimida
   registradoPor?: string;
+  quantidade?: number; // entrega parcial de lote: unidades entregues neste canhoto
 }
 
 export interface Carga {
@@ -38,6 +39,10 @@ export interface Carga {
   canhoto?: Canhoto;
   removido?: boolean;
   quantidade?: number; // lote: nº de unidades (ex.: 400 sacas) — 1 etiqueta para o lote
+  unidade?: string; // unidade da quantidade (sacas, kg, UN da NF-e...)
+  lotePaiId?: string; // lote original, quando esta carga nasceu de uma divisão
+  conferir?: boolean; // peso/cubagem estimados ou ausentes: conferir na balança/trena
+  conferirMotivo?: string;
   notaFiscal?: string; // número exibido da NF do lote (ex.: "NF 123")
   chaveNFe?: string; // chave de acesso de 44 dígitos (trava contra importação duplicada)
   criadoEm?: number;
@@ -86,6 +91,8 @@ export interface Config {
   cenarios: Record<Cenario, ParamCenario>;
   limiarRegua: { cheia: number; seca: number }; // régua (m) que separa os cenários
   metas: { ocupacao: number; lh: number; lucro: number };
+  produtos: ProdutoPadrao[]; // catálogo editável pelo dono (Configurações)
+  limiteQuantidadeLote: number; // alerta de quantidade absurda no recebimento
 }
 
 export interface Combustivel {
@@ -252,6 +259,8 @@ export function configPadrao(): Config {
     },
     limiarRegua: { cheia: 24, seca: 18 },
     metas: { ocupacao: 85, lh: 95, lucro: 18500 },
+    produtos: PRODUTOS_PADRAO.map((x) => ({ ...x, palavrasChave: [...x.palavrasChave] })),
+    limiteQuantidadeLote: LIMITE_QUANTIDADE_LOTE_PADRAO,
   };
 }
 
@@ -331,8 +340,13 @@ export function seed(): Estado {
 export function migrar(raw: any): Estado {
   if (!raw || typeof raw !== 'object') return seed();
   if (raw.versao === 3) {
-    const base = estadoVazio(raw.config ? { ...configPadrao(), ...raw.config } : configPadrao());
-    return { ...base, ...raw, combustivel: { ...base.combustivel, ...(raw.combustivel ?? {}) } };
+    const cfgBruta = raw.config ? { ...configPadrao(), ...raw.config } : configPadrao();
+    // catálogo antigo/ausente ou inválido volta ao padrão; válido é mantido
+    cfgBruta.produtos = catalogoValido(cfgBruta.produtos) ?? configPadrao().produtos;
+    if (!(cfgBruta.limiteQuantidadeLote > 0)) cfgBruta.limiteQuantidadeLote = LIMITE_QUANTIDADE_LOTE_PADRAO;
+    const base = estadoVazio(cfgBruta);
+    // config mesclada (cfgBruta) vence: raw.config antigo pode não ter campos novos
+    return { ...base, ...raw, config: cfgBruta, combustivel: { ...base.combustivel, ...(raw.combustivel ?? {}) } };
   }
   // versão 2 (protótipo): config fixa, sem passagens
   const s = seed();
@@ -657,16 +671,20 @@ export const fmtDataHora = (d: Date | number) =>
    e afins): peso e cubagem típicos por unidade. No lote, informa-se só a
    quantidade e o sistema calcula peso, cubagem e frete — sem bipar unidade
    por unidade. Valores de referência, ajustáveis na prática de cada rota. */
-export interface ProdutoPadrao { id: string; nome: string; unidade: string; pesoKg: number; m3: number; tipo: TipoCarga; palavrasChave: string[] }
+export interface ProdutoPadrao {
+  id: string; nome: string; unidade: string; pesoKg: number; m3: number;
+  tipo: TipoCarga; palavrasChave: string[];
+  tetoQuantidade?: number; // acima disto o recebimento pede confirmação (erro de digitação?)
+}
 export const PRODUTOS_PADRAO: ProdutoPadrao[] = [
-  { id: 'cimento50', nome: 'Saca de cimento 50 kg', unidade: 'sacas', pesoKg: 50, m3: 0.035, tipo: 'pesada', palavrasChave: ['cimento'] },
-  { id: 'cimento25', nome: 'Saca de cimento 25 kg', unidade: 'sacas', pesoKg: 25, m3: 0.018, tipo: 'pesada', palavrasChave: ['cimento'] },
-  { id: 'tijolo', nome: 'Tijolo cerâmico (milheiro)', unidade: 'milheiros', pesoKg: 1800, m3: 1.1, tipo: 'pesada', palavrasChave: ['tijolo', 'ceramico', 'bloco ceramico'] },
-  { id: 'telha', nome: 'Telha de fibrocimento', unidade: 'telhas', pesoKg: 18, m3: 0.06, tipo: 'frágil', palavrasChave: ['telha', 'fibrocimento'] },
-  { id: 'madeira', nome: 'Madeira serrada (m³)', unidade: 'm³', pesoKg: 700, m3: 1, tipo: 'pesada', palavrasChave: ['madeira', 'serrada', 'tabua', 'caibro'] },
-  { id: 'arroz50', nome: 'Fardo de arroz 50 kg', unidade: 'fardos', pesoKg: 50, m3: 0.07, tipo: 'fardo', palavrasChave: ['arroz'] },
-  { id: 'acucar50', nome: 'Saca de açúcar 50 kg', unidade: 'sacas', pesoKg: 50, m3: 0.06, tipo: 'fardo', palavrasChave: ['acucar'] },
-  { id: 'gas13', nome: 'Botijão de gás 13 kg', unidade: 'botijões', pesoKg: 28, m3: 0.09, tipo: 'pesada', palavrasChave: ['botijao', 'glp', 'gas de cozinha'] },
+  { id: 'cimento50', tetoQuantidade: 1200, nome: 'Saca de cimento 50 kg', unidade: 'sacas', pesoKg: 50, m3: 0.035, tipo: 'pesada', palavrasChave: ['cimento'] },
+  { id: 'cimento25', tetoQuantidade: 2400, nome: 'Saca de cimento 25 kg', unidade: 'sacas', pesoKg: 25, m3: 0.018, tipo: 'pesada', palavrasChave: ['cimento'] },
+  { id: 'tijolo', tetoQuantidade: 40, nome: 'Tijolo cerâmico (milheiro)', unidade: 'milheiros', pesoKg: 1800, m3: 1.1, tipo: 'pesada', palavrasChave: ['tijolo', 'ceramico', 'bloco ceramico'] },
+  { id: 'telha', tetoQuantidade: 2000, nome: 'Telha de fibrocimento', unidade: 'telhas', pesoKg: 18, m3: 0.06, tipo: 'frágil', palavrasChave: ['telha', 'fibrocimento'] },
+  { id: 'madeira', tetoQuantidade: 180, nome: 'Madeira serrada (m³)', unidade: 'm³', pesoKg: 700, m3: 1, tipo: 'pesada', palavrasChave: ['madeira', 'serrada', 'tabua', 'caibro'] },
+  { id: 'arroz50', tetoQuantidade: 1200, nome: 'Fardo de arroz 50 kg', unidade: 'fardos', pesoKg: 50, m3: 0.07, tipo: 'fardo', palavrasChave: ['arroz'] },
+  { id: 'acucar50', tetoQuantidade: 1200, nome: 'Saca de açúcar 50 kg', unidade: 'sacas', pesoKg: 50, m3: 0.06, tipo: 'fardo', palavrasChave: ['acucar'] },
+  { id: 'gas13', tetoQuantidade: 1500, nome: 'Botijão de gás 13 kg', unidade: 'botijões', pesoKg: 28, m3: 0.09, tipo: 'pesada', palavrasChave: ['botijao', 'glp', 'gas de cozinha'] },
   { id: 'outro', nome: 'Outro produto (peso/cubagem por unidade)', unidade: 'unidades', pesoKg: 0, m3: 0, tipo: 'caixa', palavrasChave: [] },
 ];
 
@@ -684,14 +702,14 @@ function contemPalavra(textoNorm: string, palavraNorm: string): boolean {
     (Antes casava pela segunda palavra do nome — "de" em "Saca de cimento" —
     e quase todo item virava cimento.) O peso no nome ("25 kg") desempata
     produtos da mesma família; sem peso no nome, vale o primeiro do catálogo. */
-export function produtoPadraoParaItem(nomeItem: string): ProdutoPadrao | null {
+export function produtoPadraoParaItem(nomeItem: string, catalogo: ProdutoPadrao[] = PRODUTOS_PADRAO): ProdutoPadrao | null {
   const nome = normalizarTexto(nomeItem);
   if (!nome) return null;
   const pesoNoNome = nome.match(/(\d+(?:[.,]\d+)?) ?kg\b/);
   const kg = pesoNoNome ? parseFloat(pesoNoNome[1].replace(',', '.')) : null;
   let melhor: ProdutoPadrao | null = null;
   let melhorPontos = 0;
-  for (const prod of PRODUTOS_PADRAO) {
+  for (const prod of catalogo) {
     if (prod.id === 'outro') continue;
     let pontos = 0;
     for (const chave of prod.palavrasChave) {
@@ -720,4 +738,194 @@ export function notaJaImportada(cargas: Pick<Carga, 'chaveNFe' | 'notaFiscal' | 
   const c = chave.replace(/\D/g, '');
   if (c.length !== 44) return false;
   return cargas.some((x) => !x.removido && (x.chaveNFe === c || x.notaFiscal?.replace(/\D/g, '') === c));
+}
+
+/* ---------- Catálogo editável, teto de quantidade e lote divisível (Lote C) ---------- */
+
+/** Alerta padrão de quantidade absurda quando o produto não tem teto próprio. */
+export const LIMITE_QUANTIDADE_LOTE_PADRAO = 1000;
+/** Acima de (teto × este fator) o recebimento é bloqueado, não só alertado. */
+export const FATOR_TETO_DURO = 2;
+
+const TIPOS_CARGA: TipoCarga[] = ['frágil', 'pesada', 'fardo', 'caixa'];
+
+/** Catálogo vindo da config/backup só vale se for uma lista sã de produtos;
+    senão devolve null e quem chama usa o padrão. Nunca deixa a tela sem
+    o item "outro" (peso/cubagem por unidade informados à mão). */
+export function catalogoValido(raw: unknown): ProdutoPadrao[] | null {
+  if (!Array.isArray(raw) || !raw.length) return null;
+  const out: ProdutoPadrao[] = [];
+  const ids = new Set<string>();
+  for (const r of raw as Partial<ProdutoPadrao>[]) {
+    if (!r || typeof r !== 'object') return null;
+    const id = String(r.id ?? '').trim();
+    const nome = String(r.nome ?? '').trim();
+    if (!id || !nome || ids.has(id)) return null;
+    if (!Number.isFinite(r.pesoKg) || (r.pesoKg ?? -1) < 0) return null;
+    if (!Number.isFinite(r.m3) || (r.m3 ?? -1) < 0) return null;
+    ids.add(id);
+    out.push({
+      id, nome,
+      unidade: String(r.unidade ?? 'unidades').trim() || 'unidades',
+      pesoKg: r.pesoKg as number,
+      m3: r.m3 as number,
+      tipo: TIPOS_CARGA.includes(r.tipo as TipoCarga) ? (r.tipo as TipoCarga) : 'caixa',
+      palavrasChave: Array.isArray(r.palavrasChave) ? r.palavrasChave.map(String).filter(Boolean) : [],
+      tetoQuantidade: Number.isFinite(r.tetoQuantidade) && (r.tetoQuantidade as number) > 0 ? (r.tetoQuantidade as number) : undefined,
+    });
+  }
+  if (!out.some((x) => x.id === 'outro')) {
+    out.push({ ...PRODUTOS_PADRAO.find((x) => x.id === 'outro')! });
+  }
+  return out;
+}
+
+/** Catálogo vigente da empresa: o editado pelo dono na config, ou o padrão. */
+export function catalogoProdutos(cfg?: Pick<Config, 'produtos'> | null): ProdutoPadrao[] {
+  return catalogoValido(cfg?.produtos) ?? PRODUTOS_PADRAO;
+}
+
+export type NivelQuantidade = 'ok' | 'alerta' | 'bloqueio';
+export interface AvaliacaoQuantidade {
+  nivel: NivelQuantidade;
+  teto: number; // limiar de alerta usado
+  tetoDuro: number; // limiar de bloqueio
+  motivos: string[];
+}
+
+/** Trava contra erro de digitação no recebimento (ex.: 4.000 sacas em vez de
+    400). Acima do teto do produto (ou do limite da config) pede confirmação
+    explícita; acima do dobro, bloqueia — o dono pode subir o teto no
+    catálogo se a operação realmente recebe mais que isso. Peso/cubagem
+    acima da capacidade da viagem também alertam, mesmo com quantidade sã. */
+export function avaliarQuantidadeLote(args: {
+  quantidade: number;
+  produto?: Pick<ProdutoPadrao, 'nome' | 'unidade' | 'tetoQuantidade'> | null;
+  limiteConfig?: number;
+  pesoKg?: number;
+  m3?: number;
+  limiteKgViagem?: number;
+  capM3Viagem?: number;
+}): AvaliacaoQuantidade {
+  const teto = args.produto?.tetoQuantidade && args.produto.tetoQuantidade > 0
+    ? args.produto.tetoQuantidade
+    : (args.limiteConfig && args.limiteConfig > 0 ? args.limiteConfig : LIMITE_QUANTIDADE_LOTE_PADRAO);
+  const tetoDuro = teto * FATOR_TETO_DURO;
+  const motivos: string[] = [];
+  let nivel: NivelQuantidade = 'ok';
+  const unidade = args.produto?.unidade ?? 'unidades';
+  if (args.quantidade > tetoDuro) {
+    nivel = 'bloqueio';
+    motivos.push(`${fmtNum(args.quantidade)} ${unidade} passa do teto de ${fmtNum(tetoDuro)} ${unidade} para este produto. Se não for erro de digitação, o dono pode subir o teto em Configurações → Catálogo de produtos.`);
+  } else if (args.quantidade > teto) {
+    nivel = 'alerta';
+    motivos.push(`${fmtNum(args.quantidade)} ${unidade} é bem mais que o usual (alerta acima de ${fmtNum(teto)}). Confira se não é um zero a mais.`);
+  }
+  if (args.pesoKg != null && args.limiteKgViagem && args.pesoKg > args.limiteKgViagem) {
+    if (nivel === 'ok') nivel = 'alerta';
+    motivos.push(`O peso do lote (${fmtNum(args.pesoKg)} kg) sozinho passa do limite de carga da viagem (${fmtNum(args.limiteKgViagem)} kg).`);
+  }
+  if (args.m3 != null && args.capM3Viagem && args.m3 > args.capM3Viagem) {
+    if (nivel === 'ok') nivel = 'alerta';
+    motivos.push(`A cubagem do lote (${fmtNum(args.m3, 1)} m³) sozinha passa da capacidade do porão (${fmtNum(args.capM3Viagem, 1)} m³).`);
+  }
+  return { nivel, teto, tetoDuro, motivos };
+}
+
+const arred3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** Divide um lote: separa `quantidade` unidades numa carga nova (outra zona,
+    entrega parcial, avaria/recusa parcial), com peso e cubagem proporcionais.
+    O restante absorve o arredondamento, então quantidade, peso e cubagem
+    somados das duas partes são exatamente os do lote original.
+    Devolve a lista de cargas nova, ou null se a divisão não é válida
+    (quantidade fora de 0..total, ou separar o lote inteiro — aí é só mover). */
+export function dividirLote(
+  cargas: Carga[],
+  id: string,
+  quantidade: number,
+  parte: Partial<Pick<Carga, 'zona' | 'status' | 'canhoto' | 'ocorrencia' | 'statusAntes'>> = {},
+  agoraMs = Date.now(),
+  novoId: () => string = () => novoCodigo('NG'),
+): { cargas: Carga[]; restante: Carga; separada: Carga } | null {
+  const original = cargas.find((c) => c.id === id && !c.removido);
+  if (!original) return null;
+  const total = original.quantidade ?? 1;
+  if (!(quantidade > 0) || quantidade >= total) return null;
+  const fracao = quantidade / total;
+  const pesoParte = arred3(original.peso * fracao);
+  const m3Parte = arred3(original.m3 * fracao);
+  const separada: Carga = {
+    ...original,
+    id: novoId(),
+    lotePaiId: original.lotePaiId ?? original.id,
+    quantidade,
+    peso: pesoParte,
+    m3: m3Parte,
+    zona: parte.zona !== undefined ? parte.zona : original.zona,
+    status: parte.status ?? original.status,
+    canhoto: parte.canhoto,
+    ocorrencia: parte.ocorrencia,
+    statusAntes: parte.statusAntes,
+    criadoEm: agoraMs,
+    atualizadoEm: agoraMs,
+  };
+  const restante: Carga = {
+    ...original,
+    quantidade: arred3(total - quantidade),
+    peso: arred3(original.peso - pesoParte),
+    m3: arred3(original.m3 - m3Parte),
+    atualizadoEm: agoraMs,
+  };
+  return {
+    cargas: cargas.map((c) => (c.id === id ? restante : c)).concat(separada),
+    restante,
+    separada,
+  };
+}
+
+/** Entrega parcial (ou total) de um lote com canhoto próprio da parte
+    entregue; o restante segue embarcado/porto com a etiqueta original. */
+export function entregarQuantidade(
+  cargas: Carga[], id: string, quantidade: number, canhoto: Canhoto, agoraMs = Date.now(),
+): { cargas: Carga[]; entregue: Carga; restante: Carga | null } | null {
+  const original = cargas.find((c) => c.id === id && !c.removido);
+  if (!original || original.status === 'entregue') return null;
+  const total = original.quantidade ?? 1;
+  if (!(quantidade > 0) || quantidade > total) return null;
+  const cn: Canhoto = { ...canhoto, quantidade };
+  if (quantidade >= total) {
+    const entregue: Carga = { ...original, status: 'entregue', zona: null, canhoto: cn, atualizadoEm: agoraMs };
+    return { cargas: cargas.map((c) => (c.id === id ? entregue : c)), entregue, restante: null };
+  }
+  const div = dividirLote(cargas, id, quantidade, { status: 'entregue', zona: null, canhoto: cn }, agoraMs);
+  return div ? { cargas: div.cargas, entregue: div.separada, restante: div.restante } : null;
+}
+
+/** Avaria/recusa parcial: a parte afetada vira ocorrência (com a quantidade
+    no texto) e o restante segue o fluxo normal. A parte fica na zona em que
+    está — recusada/avariada continua a bordo até resolver. */
+export function ocorrenciaQuantidade(
+  cargas: Carga[], id: string, quantidade: number, texto: string, agoraMs = Date.now(),
+): { cargas: Carga[]; afetada: Carga; restante: Carga | null } | null {
+  const original = cargas.find((c) => c.id === id && !c.removido);
+  if (!original || original.status === 'entregue') return null;
+  const total = original.quantidade ?? 1;
+  if (!(quantidade > 0) || quantidade > total) return null;
+  const rotulo = quantidade < total
+    ? `${texto} — ${fmtNum(quantidade)} de ${fmtNum(total)} ${original.unidade ?? 'unidades'}`
+    : texto;
+  if (quantidade >= total) {
+    const afetada: Carga = {
+      ...original, status: 'ocorrencia',
+      statusAntes: original.status === 'ocorrencia' ? original.statusAntes : original.status,
+      ocorrencia: rotulo, atualizadoEm: agoraMs,
+    };
+    return { cargas: cargas.map((c) => (c.id === id ? afetada : c)), afetada, restante: null };
+  }
+  const div = dividirLote(cargas, id, quantidade, {
+    status: 'ocorrencia', ocorrencia: rotulo,
+    statusAntes: original.status === 'ocorrencia' ? original.statusAntes : original.status,
+  }, agoraMs);
+  return div ? { cargas: div.cargas, afetada: div.separada, restante: div.restante } : null;
 }

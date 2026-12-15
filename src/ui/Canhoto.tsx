@@ -2,7 +2,7 @@ import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import type { Canhoto as TCanhoto, Carga } from '../lib/domain';
 import { fmtNum } from '../lib/domain';
-import { Modal, imprimir } from './comum';
+import { CampoNum, Modal, imprimir } from './comum';
 
 /* Canhoto digital: nome de quem recebeu, documento, assinatura no dedo e
    foto opcional do volume entregue. Imagens são reduzidas para caber no
@@ -84,18 +84,25 @@ function Assinatura({ aoMudar }: { aoMudar: (dataUrl: string | null) => void }) 
 }
 
 export function CanhotoModal({ carga, usuario, aoConfirmar, aoFechar }: {
-  carga: Carga; usuario: string; aoConfirmar: (c: TCanhoto) => void; aoFechar: () => void;
+  carga: Carga; usuario: string; aoConfirmar: (c: TCanhoto, quantidade: number) => void; aoFechar: () => void;
 }) {
   const [nome, setNome] = useState(carga.recebedor?.startsWith('Retirada') ? '' : carga.recebedor ?? '');
   const [doc, setDoc] = useState('');
   const [assinatura, setAssinatura] = useState<string | null>(null);
   const [foto, setFoto] = useState<string | null>(null);
   const [aviso, setAviso] = useState('');
+  const totalLote = carga.quantidade ?? 1;
+  const [qtdEntregue, setQtdEntregue] = useState<number | null>(totalLote);
 
   return (
     <Modal titulo={`Canhoto de entrega — ${carga.id}`} aoFechar={aoFechar}>
       <p className="hint" style={{ marginTop: 0 }}><b>{carga.nome}</b> · {carga.destino} · {fmtNum(carga.peso)} kg</p>
       <div className="form-grid">
+        {totalLote > 1 && (
+          <label className="cheio">Quantidade entregue agora ({carga.unidade ?? 'unidades'} de {fmtNum(totalLote)})
+            <CampoNum valor={qtdEntregue} aoMudar={setQtdEntregue} placeholder={String(totalLote)} />
+          </label>
+        )}
         <label>Quem recebeu<input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome de quem está recebendo" /></label>
         <label>Documento (opcional)<input value={doc} onChange={(e) => setDoc(e.target.value)} placeholder="RG ou CPF" /></label>
       </div>
@@ -112,7 +119,9 @@ export function CanhotoModal({ carga, usuario, aoConfirmar, aoFechar }: {
       <button className="btn btn-primario" style={{ width: '100%', marginTop: 14 }} onClick={() => {
         if (!nome.trim()) { setAviso('Informe o nome de quem recebeu.'); return; }
         if (!assinatura && !foto) { setAviso('Colha a assinatura ou tire uma foto da entrega como prova.'); return; }
-        aoConfirmar({ recebidoPor: nome.trim(), documento: doc.trim() || undefined, quando: Date.now(), assinatura: assinatura ?? undefined, foto: foto ?? undefined, registradoPor: usuario });
+        const qtd = qtdEntregue ?? totalLote;
+        if (!(qtd > 0) || qtd > totalLote) { setAviso(`Quantidade entregue precisa estar entre 1 e ${fmtNum(totalLote)}.`); return; }
+        aoConfirmar({ recebidoPor: nome.trim(), documento: doc.trim() || undefined, quando: Date.now(), assinatura: assinatura ?? undefined, foto: foto ?? undefined, registradoPor: usuario }, qtd);
       }}>✅ Confirmar entrega</button>
     </Modal>
   );
@@ -123,6 +132,7 @@ export function VerCanhoto({ carga, aoFechar }: { carga: Carga; aoFechar: () => 
   return (
     <Modal titulo={`Canhoto — ${carga.id}`} aoFechar={aoFechar}>
       <p><b>{carga.nome}</b> · {carga.destino}</p>
+      {c.quantidade != null && <p className="hint">Quantidade entregue neste canhoto: <b>{fmtNum(c.quantidade)} {carga.unidade ?? 'unidades'}</b>{carga.lotePaiId ? ` (parte do lote ${carga.lotePaiId})` : ''}.</p>}
       <p className="hint">Recebido por <b>{c.recebidoPor}</b>{c.documento ? ` (doc. ${c.documento})` : ''} em {new Date(c.quando).toLocaleString('pt-BR')}{c.registradoPor ? ` · registrado por ${c.registradoPor}` : ''}.</p>
       {c.assinatura && <img src={c.assinatura} alt="Assinatura" className="foto-previa" />}
       {c.foto && <img src={c.foto} alt="Foto da entrega" className="foto-previa" />}

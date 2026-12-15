@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { backupJSON, lerBackup } from '../lib/arquivos';
 import {
-  CORES, PAPEIS, STATUS_LABEL, cargasAtivas, fmtBRL, fmtDataHora, fmtNum, previsoes, seed,
-  type Cenario, type Config, type Destino, type Estado, type Papel, type StatusVolume,
+  CORES, PAPEIS, PRODUTOS_PADRAO, STATUS_LABEL, cargasAtivas, catalogoProdutos, fmtBRL, fmtDataHora,
+  fmtNum, previsoes, seed,
+  type Cenario, type Config, type Destino, type Estado, type Papel, type ProdutoPadrao,
+  type StatusVolume, type TipoCarga,
 } from '../lib/domain';
 import { supabase, traduzErro, type Perfil } from '../lib/supabase';
 import { Cabecalho, CampoNum, agora, type ModProps } from './comum';
@@ -36,6 +38,9 @@ export function Configuracoes(p: ModProps & { substituir: (s: Estado) => void })
       };
     });
   };
+  const produtos = catalogoProdutos(c);
+  const setProduto = (i: number, patch: Partial<ProdutoPadrao>) =>
+    set((cf) => ({ ...cf, produtos: catalogoProdutos(cf).map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
   const mover = (i: number, d: -1 | 1) => set((cf) => {
     const ds = [...cf.destinos];
     const j = i + d;
@@ -97,6 +102,65 @@ export function Configuracoes(p: ModProps & { substituir: (s: Estado) => void })
           ...cf, destinos: [...cf.destinos, { nome: `Parada ${cf.destinos.length + 1}`, cor: CORES[cf.destinos.length % CORES.length], freteKg: 2, freteM3: 500, horas: (cf.destinos.at(-1)?.horas ?? 0) + 12, rede: 200, camarote: 500 }],
         }))}>+ Adicionar parada</button>
         <p className="hint">Preço da passagem entre duas paradas = tarifa do destino menos a tarifa da parada de embarque. Renomear uma parada atualiza os volumes e passagens desta viagem.</p>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h3 className="card-t">📦 Catálogo de produtos (recebimento em lote e NF-e)</h3>
+        <p className="hint" style={{ margin: '0 0 12px' }}>
+          Peso e cubagem típicos por unidade dos produtos que você mais recebe. Vale no recebimento em lote e no
+          casamento dos itens da NF-e (pelas palavras-chave). Fica salvo na configuração da empresa — só o dono altera.
+          O <b>teto</b> é a quantidade acima da qual o recebimento pede confirmação (erro de digitação, ex.: 4.000 sacas);
+          acima do dobro do teto, o recebimento é bloqueado.
+        </p>
+        <div className="tabela-rolagem">
+          <table className="tabela-edicao">
+            <thead><tr><th>Produto</th><th>Unidade</th><th>Peso/un (kg)</th><th>Cubagem/un (m³)</th><th>Tipo</th><th>Palavras-chave (NF-e)</th><th>Teto qtd</th><th></th></tr></thead>
+            <tbody>{produtos.map((prod, i) => (
+              <tr key={prod.id}>
+                <td><input value={prod.nome} disabled={!pode} onChange={(e) => setProduto(i, { nome: e.target.value })} /></td>
+                <td><input value={prod.unidade} disabled={!pode} style={{ width: 90 }} onChange={(e) => setProduto(i, { unidade: e.target.value })} /></td>
+                <td><CampoNum valor={prod.pesoKg} passo={0.5} desabilitado={!pode} aoMudar={(v) => setProduto(i, { pesoKg: Math.max(v ?? 0, 0) })} /></td>
+                <td><CampoNum valor={prod.m3} passo={0.001} desabilitado={!pode} aoMudar={(v) => setProduto(i, { m3: Math.max(v ?? 0, 0) })} /></td>
+                <td>
+                  <select value={prod.tipo} disabled={!pode} onChange={(e) => setProduto(i, { tipo: e.target.value as TipoCarga })}>
+                    <option value="caixa">Caixa</option><option value="fardo">Fardo</option>
+                    <option value="pesada">Pesada</option><option value="frágil">Frágil</option>
+                  </select>
+                </td>
+                <td>
+                  <input defaultValue={prod.palavrasChave.join(', ')} disabled={!pode} placeholder="ex.: cimento, cp-ii"
+                    key={`${prod.id}-${prod.palavrasChave.join(',')}`}
+                    onBlur={(e) => setProduto(i, { palavrasChave: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
+                </td>
+                <td><CampoNum valor={prod.tetoQuantidade ?? null} desabilitado={!pode} placeholder="padrão" aoMudar={(v) => setProduto(i, { tetoQuantidade: v && v > 0 ? v : undefined })} /></td>
+                <td className="acoes">
+                  <button className="mini perigo" disabled={!pode || prod.id === 'outro'} title={prod.id === 'outro' ? 'O item "outro" não pode ser removido' : 'Remover produto'}
+                    onClick={() => { if (confirm(`Remover "${prod.nome}" do catálogo? Lotes já recebidos não mudam.`)) set((cf) => ({ ...cf, produtos: catalogoProdutos(cf).filter((_, j) => j !== i) })); }}>✕</button>
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <div className="botoes" style={{ marginTop: 10 }}>
+          <button className="btn btn-linha" disabled={!pode} onClick={() => set((cf) => ({
+            ...cf,
+            produtos: [...catalogoProdutos(cf).filter((x) => x.id !== 'outro'),
+              { id: `produto-${Date.now().toString(36)}`, nome: 'Novo produto', unidade: 'unidades', pesoKg: 10, m3: 0.05, tipo: 'caixa' as TipoCarga, palavrasChave: [] },
+              ...catalogoProdutos(cf).filter((x) => x.id === 'outro')],
+          }))}>+ Adicionar produto</button>
+          <button className="btn btn-linha" disabled={!pode} onClick={() => {
+            if (confirm('Voltar ao catálogo padrão de fábrica? Suas edições do catálogo serão perdidas.')) {
+              set((cf) => ({ ...cf, produtos: PRODUTOS_PADRAO.map((x) => ({ ...x, palavrasChave: [...x.palavrasChave] })) }));
+            }
+          }}>↺ Restaurar catálogo padrão</button>
+        </div>
+        <div className="form-grid tres" style={{ marginTop: 12 }}>
+          <label>Alerta de quantidade (produto sem teto próprio)
+            <CampoNum valor={c.limiteQuantidadeLote ?? 1000} desabilitado={!pode}
+              aoMudar={(v) => set((cf) => ({ ...cf, limiteQuantidadeLote: Math.max(Math.round(v ?? 1000), 1) }))} />
+          </label>
+        </div>
+        <p className="hint">Palavras-chave casam com o nome do item da NF-e sem acento/caixa (ex.: "acucar" casa "SACA DE AÇÚCAR"). O item "Outro produto" pede peso/cubagem por unidade na hora do recebimento.</p>
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
