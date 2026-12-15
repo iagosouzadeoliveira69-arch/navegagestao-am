@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#0a1f33" />
+<meta name="description" content="NavegaGestão AM — gestão completa para transportadoras fluviais amazônicas: cargas, passagens, estufagem LIFO, seca, DRE por viagem e Pix." />
+<title>NavegaGestão AM — Torre de Controle &amp; Eficiência Fluvial</title>
+<style>
+  :root { --navy:#0a1f33; --navy2:#10304f; --emerald:#0e9f6e; --areia:#f6f3ec; --texto:#1c2b3a; --muted:#5b6b7a; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); background: var(--areia); line-height: 1.55; }
+  header { background: linear-gradient(160deg, var(--navy), var(--navy2)); color: #fff; padding: 56px 20px 64px; text-align: center; }
+  header .selo { display:inline-block; border:1px solid #ffffff55; border-radius:999px; padding:4px 14px; font-size:13px; letter-spacing:.06em; text-transform:uppercase; }
+  header h1 { font-size: clamp(32px, 6vw, 52px); margin: 18px 0 8px; }
+  header p { max-width: 640px; margin: 0 auto 28px; color:#cfe0ef; font-size: clamp(16px,2.5vw,19px); }
+  .botoes { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+  .btn { display:inline-block; padding:14px 26px; border-radius:12px; font-weight:700; text-decoration:none; }
+  .btn-primario { background: var(--emerald); color:#fff; }
+  .btn-linha { border:2px solid #ffffff88; color:#fff; }
+  main { max-width: 1080px; margin: 0 auto; padding: 48px 20px; }
+  h2 { font-size: clamp(24px,4vw,32px); margin-bottom: 8px; color: var(--navy); }
+  .sub { color: var(--muted); max-width: 720px; margin-bottom: 28px; }
+  .grade { display:grid; grid-template-columns: repeat(auto-fit,minmax(240px,1fr)); gap:16px; margin-bottom:56px; }
+  .card { background:#fff; border-radius:16px; padding:22px; box-shadow:0 2px 10px #0a1f3314; }
+  .card .ico { font-size:30px; }
+  .card h3 { margin:10px 0 6px; color: var(--navy); }
+  .card p { color: var(--muted); font-size:15px; }
+  .faixa { background: var(--navy); color:#fff; border-radius:20px; padding:36px 28px; margin-bottom:56px; }
+  .faixa h2 { color:#fff; }
+  .faixa p { color:#cfe0ef; max-width:760px; }
+  .passos { display:grid; grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap:16px; margin-bottom:56px; }
+  .passo { background:#fff; border-radius:16px; padding:20px; box-shadow:0 2px 10px #0a1f3314; }
+  .passo b.num { display:inline-flex; width:32px; height:32px; border-radius:50%; background:var(--emerald); color:#fff; align-items:center; justify-content:center; margin-bottom:10px; }
+  footer { text-align:center; color:var(--muted); padding: 28px 20px 44px; font-size:14px; }
+  footer a { color: var(--navy2); }
+</style>
+</head>
+<body>
+<header>
+  <span class="selo">Transporte fluvial amazônico</span>
+  <h1>🚢 NavegaGestão AM</h1>
+  <p>A torre de controle da sua embarcação: carga, passageiros, combustível, seca e lucro por viagem — no celular da tripulação, mesmo sem sinal no rio.</p>
+  <div class="botoes">
+    <a class="btn btn-primario" href="./">Abrir o sistema</a>
+    <a class="btn btn-linha" href="./?rastreio=">Rastrear encomenda</a>
+  </div>
+</header>
+<main>
+  <h2>O que o sistema faz</h2>
+  <p class="sub">Feito para a realidade da rota fluvial: etiqueta bipada no porto, porão arrumado na ordem de descarga, e o dono enxergando a margem antes de soltar as amarras.</p>
+  <div class="grade">
+    <div class="card"><div class="ico">🏷️</div><h3>Recebimento e etiqueta</h3><p>Cada volume ganha código e etiqueta com destino, recebedor e frete pelo maior entre peso e cubagem. Importa a NF-e e cria os lotes sozinho.</p></div>
+    <div class="card"><div class="ico">🏗️</div><h3>Estufagem LIFO guiada</h3><p>Posição sugerida por ordem de descarga, com alerta de calado, capacidade por zona e equilíbrio bombordo/boreste. Fim do remanejamento de porão.</p></div>
+    <div class="card"><div class="ico">🎟️</div><h3>Passagens por trecho</h3><p>Venda com vagas por perna da rota — nunca vende lugar que não existe — e previsão de chegada por porto para quem espera.</p></div>
+    <div class="card"><div class="ico">📦</div><h3>Entrega com canhoto</h3><p>Nome, documento, assinatura no dedo e foto de quem recebeu. O cliente rastreia a encomenda pelo código, sem login.</p></div>
+    <div class="card"><div class="ico">🏜️</div><h3>Contingência de seca</h3><p>Régua do dia define o cenário: limite de calado, taxa de seca no frete e transbordo entram na estufagem e no resultado na hora.</p></div>
+    <div class="card"><div class="ico">💰</div><h3>DRE por viagem</h3><p>Receita de fretes e passagens menos diesel (pelo consumo medido no horímetro) e custos da operação. Lucro e margem por viagem e por estação.</p></div>
+    <div class="card"><div class="ico">💸</div><h3>Cobrança Pix</h3><p>QR Code e copia-e-cola do valor exato de cada frete e passagem, direto na conta do dono, com controle do que já entrou e do que falta cobrar.</p></div>
+    <div class="card"><div class="ico">📷</div><h3>Bipagem no celular</h3><p>Lê a etiqueta pela câmera no Android e no iPhone, ou com leitor USB/Bluetooth. Funciona offline e sincroniza quando o sinal volta.</p></div>
+    <div class="card"><div class="ico">👥</div><h3>Equipe com função</h3><p>Dono, comandante, conferente e bilheteiro com login próprio: cada um vê e altera só o que a função dele usa. Financeiro só para o dono.</p></div>
+  </div>
+
+  <div class="faixa">
+    <h2>Sem sinal no rio? Sem problema.</h2>
+    <p>O sistema abre e trabalha offline no aparelho da tripulação — bipagem, venda de passagem e canhoto continuam — e sincroniza com a empresa quando a conexão volta, juntando o trabalho de todo mundo sem apagar o de ninguém.</p>
+  </div>
+
+  <h2>Como começa</h2>
+  <p class="sub">Sem instalação de servidor e sem mensalidade de plataforma para começar.</p>
+  <div class="passos">
+    <div class="passo"><b class="num">1</b><h3>Crie a empresa</h3><p>O dono cria a conta e cadastra rota, tarifas, capacidades e cenários da sua embarcação.</p></div>
+    <div class="passo"><b class="num">2</b><h3>Convide a equipe</h3><p>Convite por código, enviado pelo WhatsApp. Cada pessoa entra com a função dela.</p></div>
+    <div class="passo"><b class="num">3</b><h3>Opere a viagem</h3><p>Receba, bipe, estufe, venda passagens e entregue com canhoto — tudo registrado.</p></div>
+    <div class="passo"><b class="num">4</b><h3>Feche e compare</h3><p>Feche a viagem, veja o lucro e compare cheia, vazante e seca no histórico.</p></div>
+  </div>
+</main>
+<footer>
+  NavegaGestão AM — Torre de Controle &amp; Eficiência Fluvial<br />
+  <a href="./">Abrir o sistema</a> · <a href="./?rastreio=">Rastrear encomenda</a>
+</footer>
+</body>
+</html>

@@ -3,7 +3,9 @@ import {
   limiteKg, nomesDestinos, pesoRealT, pesoSimuladoT, pesoTotalKg,
   type Cenario, type Combustivel as TComb,
 } from '../lib/domain';
-import { Barra, Cabecalho, CampoNum, Nota, SoLeitura, type ModProps } from './comum';
+import { useState } from 'react';
+import { URL_PORTO_MANAUS, buscarCotaRio, type LeituraRio } from '../lib/rio';
+import { Barra, Cabecalho, CampoNum, Nota, SoLeitura, agora, type ModProps } from './comum';
 
 /* ================= Combustível ================= */
 export function Combustivel(p: ModProps) {
@@ -102,6 +104,20 @@ export function Seca(p: ModProps) {
   const dests = nomesDestinos(S);
   const trechoRaso = dests.length >= 2 ? `${dests[dests.length - 2]} → ${dests[dests.length - 1]}` : dests[0] ?? '';
   const sugerido = S.reguaHoje != null ? cenarioPelaRegua(S.config, S.reguaHoje) : null;
+  const [leitura, setLeitura] = useState<LeituraRio | null>(null);
+  const [buscandoRio, setBuscandoRio] = useState(false);
+  const [erroRio, setErroRio] = useState('');
+  const fonteAuto = S.config.rio.fonte !== 'manual';
+  const buscarRio = async () => {
+    setBuscandoRio(true); setErroRio('');
+    try { setLeitura(await buscarCotaRio(S.config.rio)); }
+    catch (e) { setLeitura(null); setErroRio(e instanceof Error ? e.message : 'Falha ao buscar a cota.'); }
+    finally { setBuscandoRio(false); }
+  };
+  const aplicarLeitura = (l: LeituraRio) => p.atualizar((s) => ({
+    ...s, reguaHoje: l.regua,
+    reguaInfo: { fonte: l.fonte, dataMedicao: l.dataMedicao, obtidoEm: l.obtidoEm },
+  }));
   const cards = [
     { label: 'Régua', value: fmtNum(S.reguaHoje ?? cen.regua, 1) + ' m', sub: S.reguaHoje != null ? 'medição de hoje' : `referência do cenário ${cen.nome}`, pct: ((S.reguaHoje ?? cen.regua) / 30) * 100, cor: S.cenario === 'cheia' ? 'var(--emerald)' : S.cenario === 'vazante' ? '#f59e0b' : 'var(--coral)' },
     { label: 'Limite de peso (calado)', value: cen.limiteT + ' t', sub: 'aplicado na estufagem', pct: (cen.limiteT / Math.max(...Object.values(S.config.cenarios).map((c) => c.limiteT))) * 100, cor: 'var(--navy3)' },
@@ -121,8 +137,32 @@ export function Seca(p: ModProps) {
         <div className="card">
           <h3 className="card-t">📏 Régua de hoje</h3>
           <div className="form-grid">
-            <label>Nível medido (m)<CampoNum valor={S.reguaHoje} passo={0.01} desabilitado={!pode} aoMudar={(v) => p.atualizar((s) => ({ ...s, reguaHoje: v }))} placeholder="ex.: 19,35" /></label>
+            <label>Nível medido (m)<CampoNum valor={S.reguaHoje} passo={0.01} desabilitado={!pode} aoMudar={(v) => p.atualizar((s) => ({ ...s, reguaHoje: v, reguaInfo: v == null ? null : { fonte: 'Medição manual', dataMedicao: null, obtidoEm: agora() } }))} placeholder="ex.: 19,35" /></label>
           </div>
+          {S.reguaInfo && S.reguaHoje != null && (
+            <p className="hint">Fonte da régua atual: <b>{S.reguaInfo.fonte}</b>
+              {S.reguaInfo.dataMedicao ? ` · medição de ${S.reguaInfo.dataMedicao.split('-').reverse().join('/')}` : ''}
+              {` · registrada em ${new Date(S.reguaInfo.obtidoEm).toLocaleString('pt-BR')}`}.</p>
+          )}
+          {fonteAuto ? (
+            <div style={{ marginTop: 10 }}>
+              <button className="btn btn-linha" disabled={!pode || buscandoRio} onClick={buscarRio}>
+                {buscandoRio ? 'Buscando cota…' : '🌊 Buscar cota do dia'}
+              </button>
+              {erroRio && <div className="alert alert-warn" style={{ marginTop: 10 }}>⚠️ {erroRio}</div>}
+              {leitura && (
+                <div className="alert alert-ok" style={{ marginTop: 10 }}>
+                  <span>Cota encontrada: <b>{fmtNum(leitura.regua, 2)} m</b>
+                    {leitura.dataMedicao ? ` (${leitura.dataMedicao.split('-').reverse().join('/')})` : ''} — fonte: {leitura.fonte}
+                    {leitura.doCache ? ' (cache de hoje)' : ''}.</span>
+                  {pode && <button className="mini" onClick={() => { aplicarLeitura(leitura); p.avisar(`Régua atualizada para ${fmtNum(leitura.regua, 2)} m (${leitura.fonte}).`, 'ok'); }}>Usar como régua de hoje</button>}
+                </div>
+              )}
+              <p className="hint">A busca não muda nada sozinha: confira a cota e toque em “Usar”. A digitação manual acima continua valendo e tem prioridade quando você edita.</p>
+            </div>
+          ) : (
+            <p className="hint">Cota automática desligada (Configurações → Nível do rio). Fonte oficial para conferir e digitar: <a href={URL_PORTO_MANAUS} target="_blank" rel="noreferrer">Porto de Manaus — nível do Rio Negro</a>.</p>
+          )}
           {sugerido && sugerido !== S.cenario && (
             <div className="alert alert-warn" style={{ marginTop: 10 }}>
               <span>Pela régua, o cenário é <b>{S.config.cenarios[sugerido].nome}</b>.</span>

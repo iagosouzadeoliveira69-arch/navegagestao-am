@@ -4,6 +4,8 @@ import {
   CORES, PAPEIS, STATUS_LABEL, cargasAtivas, fmtBRL, fmtDataHora, fmtNum, previsoes, seed,
   type Cenario, type Config, type Destino, type Estado, type Papel, type StatusVolume,
 } from '../lib/domain';
+import { tipoChavePix, validarDadosPix } from '../lib/pix';
+import { URL_PORTO_MANAUS } from '../lib/rio';
 import { supabase, traduzErro, type Perfil } from '../lib/supabase';
 import { Cabecalho, CampoNum, agora, type ModProps } from './comum';
 
@@ -150,6 +152,50 @@ export function Configuracoes(p: ModProps & { substituir: (s: Estado) => void })
           <label>Meta de lucro por viagem (R$)<CampoNum valor={c.metas.lucro} passo={500} desabilitado={!pode} aoMudar={(v) => set((cf) => ({ ...cf, metas: { ...cf.metas, lucro: v ?? 0 } }))} /></label>
         </div>
         <p className="hint">Depois de 2 ou 3 viagens com horímetro e litros registrados, ajuste o consumo base para a curva real da embarcação.</p>
+      </div>
+
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h3 className="card-t">💸 Pix (recebimento de fretes e passagens)</h3>
+        <div className="form-grid tres">
+          <label>Chave Pix do dono<input value={c.pix.chave} disabled={!pode} placeholder="CPF/CNPJ, e-mail, +55DDDnumero ou aleatória"
+            onChange={(e) => set((cf) => ({ ...cf, pix: { ...cf.pix, chave: e.target.value } }))} /></label>
+          <label>Nome do recebedor (como na conta)<input value={c.pix.nome} disabled={!pode} placeholder="ex.: Navegação Exemplo LTDA"
+            onChange={(e) => set((cf) => ({ ...cf, pix: { ...cf.pix, nome: e.target.value } }))} /></label>
+          <label>Cidade<input value={c.pix.cidade} disabled={!pode}
+            onChange={(e) => set((cf) => ({ ...cf, pix: { ...cf.pix, cidade: e.target.value } }))} /></label>
+        </div>
+        {c.pix.chave.trim() === '' ? (
+          <p className="hint">Sem chave, os botões de cobrança Pix ficam desligados (a baixa em dinheiro continua). Com a chave, o app gera QR Code e copia-e-cola do valor exato de cada frete/passagem.</p>
+        ) : validarDadosPix(c.pix).ok ? (
+          <p className="hint">✅ Chave reconhecida ({tipoChavePix(c.pix.chave)}). Pix estático, sem provedor: o dinheiro cai direto na sua conta e a baixa é manual (confira o crédito e toque em “dar baixa”). A chave fica visível para a equipe logada — é chave de <b>recebimento</b>, quem tiver não consegue sacar.</p>
+        ) : (
+          <div className="alert alert-warn" style={{ marginTop: 10 }}>⚠️ {validarDadosPix(c.pix).erros.join(' ')}</div>
+        )}
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h3 className="card-t">🌊 Nível do rio (cota automática)</h3>
+        <div className="form-grid">
+          <label>Fonte da cota
+            <select value={c.rio.fonte} disabled={!pode}
+              onChange={(e) => set((cf) => ({ ...cf, rio: { ...cf.rio, fonte: e.target.value as Config['rio']['fonte'] } }))}>
+              <option value="manual">Manual (régua do dia digitada)</option>
+              <option value="porto-manaus">Porto de Manaus — leitura direta da página</option>
+              <option value="proxy">Proxy próprio (Edge Function) — recomendado</option>
+            </select>
+          </label>
+          {c.rio.fonte === 'proxy' && (
+            <label>URL do proxy<input value={c.rio.urlProxy} disabled={!pode} placeholder="https://SEU-PROJETO.supabase.co/functions/v1/cota-rio"
+              onChange={(e) => set((cf) => ({ ...cf, rio: { ...cf.rio, urlProxy: e.target.value } }))} /></label>
+          )}
+        </div>
+        <p className="hint">
+          A cota oficial diária sai na página do <a href={URL_PORTO_MANAUS} target="_blank" rel="noreferrer">Porto de Manaus</a> (tabela HTML, sem API);
+          a leitura direta pode ser bloqueada pelo navegador (CORS). A API da ANA/HidroWeb exige credencial pedida por e-mail, que não pode ir num app
+          público — o caminho confiável é um proxy seu (ex.: Supabase Edge Function) guardando a credencial e devolvendo a cota.
+          Mesmo com fonte automática, a régua só muda quando alguém confirma na tela Rio &amp; Seca, e a digitação manual continua valendo.
+        </p>
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>

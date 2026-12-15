@@ -88,3 +88,18 @@ Telas: `src/ui/`. Sem as variáveis do Supabase, o app roda só em modo demonstr
 - Não emite documento fiscal (CT-e/MDF-e) nem cobra por Pix/cartão.
 - Fotos de canhoto ficam comprimidas dentro da viagem; feche as viagens com regularidade
   para não pesar o celular.
+
+## Produto/comercial (Lote D)
+
+- **Pix estático sem provedor**: chave do dono em Configurações gera QR Code e
+  copia-e-cola (BR Code/EMV) do frete e da passagem, com baixa manual e
+  controle de recebimentos no DRE.
+- **Nível do rio**: régua manual (padrão) ou busca da cota com fonte citada —
+  Porto de Manaus direto ou proxy próprio; automático confiável pede
+  credencial ANA + proxy.
+- **iPhone**: scanner de etiqueta via ZXing sob demanda onde não há
+  BarcodeDetector (Safari/iOS), mantendo digitação e leitor Bluetooth.
+- **Apresentação pública**: `public/apresentacao.html` (servida em
+  `/apresentacao.html`).
+- Plano de domínio, viabilidade de CT-e/MDF-e e o que falta para confirmação
+  automática de Pix: [docs/LOTE-D-PRODUTO-COMERCIAL.md](docs/LOTE-D-PRODUTO-COMERCIAL.md).

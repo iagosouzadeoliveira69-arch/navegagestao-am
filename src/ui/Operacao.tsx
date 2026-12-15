@@ -8,6 +8,7 @@ import {
 } from '../lib/domain';
 import { CanhotoModal, VerCanhoto } from './Canhoto';
 import { Barra, Cabecalho, CampoNum, CodigoBarras, Modal, Nota, SoLeitura, agora, corFaixa, imprimir, type ModProps } from './comum';
+import { BotaoPix, CobrarPixModal, baixaManual } from './Pix';
 import { Scanner, cameraDisponivel } from './Scanner';
 import { lerXmlNFe, lotesDaNota, type NotaFiscal } from '../lib/nfe';
 
@@ -692,6 +693,7 @@ export function Volumes(p: ModProps) {
   const [entregando, setEntregando] = useState<Carga | null>(null);
   const [vendo, setVendo] = useState<Carga | null>(null);
   const [ocorr, setOcorr] = useState<Carga | null>(null);
+  const [cobrando, setCobrando] = useState<Carga | null>(null);
   const todas = cargasAtivas(S);
   const entregues = todas.filter((c) => c.status === 'entregue').length;
   const nOcorr = todas.filter((c) => c.status === 'ocorrencia').length;
@@ -767,6 +769,7 @@ export function Volumes(p: ModProps) {
                       <td className="acoes">
                         {pode && c.status !== 'entregue' && c.status !== 'ocorrencia' && <button className="mini perigo" onClick={() => setOcorr(c)}>⚠️ Ocorrência</button>}
                         {pode && c.status === 'entregue' && <button className="mini" onClick={() => { if (confirm(`Desfazer a entrega de ${c.id}? O canhoto será apagado.`)) acoes.desfazerEntrega(c); }}>Desfazer</button>}
+                        <BotaoPix pago={c.pagamento} aoClicar={() => setCobrando(c)} />
                       </td>
                     </tr>
                   ))}
@@ -781,6 +784,19 @@ export function Volumes(p: ModProps) {
       {entregando && <CanhotoModal carga={entregando} usuario={p.usuario} aoFechar={() => setEntregando(null)} aoConfirmar={(cn) => { acoes.entregar(entregando, cn); p.avisar(`${entregando.id} entregue para ${cn.recebidoPor}.`, 'ok'); setEntregando(null); }} />}
       {vendo?.canhoto && <VerCanhoto carga={vendo} aoFechar={() => setVendo(null)} />}
       {ocorr && <OcorrenciaModal carga={ocorr} aoFechar={() => setOcorr(null)} aoSalvar={(t) => { acoes.ocorrencia(ocorr, t); setOcorr(null); }} />}
+      {cobrando && (
+        <CobrarPixModal S={S} podeBaixar={pode} avisar={p.avisar} aoFechar={() => setCobrando(null)}
+          cobranca={{ titulo: `Frete ${cobrando.id} — ${cobrando.nome} → ${cobrando.destino}`, valor: valorFreteCarga(S, cobrando), txid: cobrando.id, pago: cobrando.pagamento }}
+          aoBaixar={(forma) => {
+            p.atualizar((s) => ({ ...s, cargas: s.cargas.map((x) => (x.id === cobrando.id ? { ...x, pagamento: baixaManual(forma, p.usuario), atualizadoEm: agora() } : x)) }));
+            p.avisar(`Baixa registrada: frete ${cobrando.id} pago (${forma}).`, 'ok');
+            setCobrando(null);
+          }}
+          aoDesfazer={() => {
+            p.atualizar((s) => ({ ...s, cargas: s.cargas.map((x) => (x.id === cobrando.id ? { ...x, pagamento: { status: 'pendente' as const }, atualizadoEm: agora() } : x)) }));
+            setCobrando(null);
+          }} />
+      )}
     </section>
   );
 }

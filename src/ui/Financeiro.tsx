@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { csvHistorico, csvManifestoCargas, csvPassageiros } from '../lib/arquivos';
 import {
-  calcDRE, cargasAtivas, cenarioAtual, fecharViagem, fmtBRL, fmtNum, pesoRealT, podeVerFinanceiro, resumir,
-  type Cenario,
+  calcDRE, cargasAtivas, cenarioAtual, fecharViagem, fmtBRL, fmtNum, pendenciasRecebimento, pesoRealT,
+  podeVerFinanceiro, resumir, resumoRecebimentos, type Cenario, type PendenciaRecebimento,
 } from '../lib/domain';
-import { Cabecalho, Nota, imprimir, type ModProps } from './comum';
+import { Cabecalho, Nota, agora, imprimir, type ModProps } from './comum';
+import { CobrarPixModal, baixaManual } from './Pix';
 
 function Linhas({ itens, cor }: { itens: [string, number][]; cor: string }) {
   const max = Math.max(...itens.map((i) => i[1]), 1);
@@ -21,6 +22,16 @@ function Linhas({ itens, cor }: { itens: [string, number][]; cor: string }) {
 export function DRE(p: ModProps) {
   const { S } = p;
   const dre = calcDRE(S);
+  const receb = resumoRecebimentos(S);
+  const pendentes = pendenciasRecebimento(S).filter((i) => !i.pago);
+  const [cobrando, setCobrando] = useState<PendenciaRecebimento | null>(null);
+  const baixar = (item: PendenciaRecebimento, forma: 'pix' | 'dinheiro' | 'outro') => {
+    p.atualizar((s) => item.tipo === 'frete'
+      ? { ...s, cargas: s.cargas.map((x) => (x.id === item.id ? { ...x, pagamento: baixaManual(forma, p.usuario), atualizadoEm: agora() } : x)) }
+      : { ...s, passagens: s.passagens.map((x) => (x.id === item.id ? { ...x, pagamento: baixaManual(forma, p.usuario), atualizadoEm: agora() } : x)) });
+    p.avisar(`Baixa registrada: ${item.descricao} (${forma}).`, 'ok');
+    setCobrando(null);
+  };
   const cen = cenarioAtual(S);
   const pendentesFrete = cargasAtivas(S).filter((c) => c.status === 'porto');
   return (
@@ -44,6 +55,39 @@ export function DRE(p: ModProps) {
           <div className="big-number" style={{ color: dre.lucro >= 0 ? '#34d399' : '#fca5a5' }}>{fmtBRL(dre.lucro)}</div>
         </div>
         {pendentesFrete.length > 0 && <p className="hint">{pendentesFrete.length} volume(s) ainda no porto não entram na receita até embarcarem.</p>}
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h3 className="card-t">💸 Recebimentos da viagem (baixa manual)</h3>
+        <div className="grid grid-kpi">
+          <div><div className="kpi-label">Já recebido</div><div className="kpi-value" style={{ fontSize: 26, color: 'var(--emerald)' }}>{fmtBRL(receb.recebido)}</div></div>
+          <div><div className="kpi-label">A receber</div><div className="kpi-value" style={{ fontSize: 26 }}>{fmtBRL(receb.aReceber)}</div>
+            <div className="kpi-sub">{receb.pendentes} cobrança(s) pendente(s)</div></div>
+        </div>
+        <p className="hint">O Pix é estático (chave do dono em Configurações), sem provedor: o app gera o QR/copia-e-cola, mas quem confirma o crédito e dá a baixa é você. O DRE acima não muda — aqui é o caixa de verdade.</p>
+        {pendentes.length > 0 && (
+          <div className="tabela-rolagem">
+            <table>
+              <thead><tr><th>Cobrança pendente</th><th>Valor</th><th></th></tr></thead>
+              <tbody>{pendentes.slice(0, 30).map((i) => (
+                <tr key={i.tipo + i.id}>
+                  <td>{i.descricao}</td>
+                  <td><b>{fmtBRL(i.valor)}</b></td>
+                  <td className="acoes">
+                    <button className="mini" onClick={() => setCobrando(i)}>💸 Cobrar Pix</button>
+                    <button className="mini" onClick={() => baixar(i, 'dinheiro')}>Baixa dinheiro</button>
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+            {pendentes.length > 30 && <p className="hint">Mostrando 30 de {pendentes.length} pendências — cobre as demais nas telas Volumes e Passagens.</p>}
+          </div>
+        )}
+        {cobrando && (
+          <CobrarPixModal S={S} podeBaixar avisar={p.avisar} aoFechar={() => setCobrando(null)}
+            cobranca={{ titulo: cobrando.descricao, valor: cobrando.valor, txid: cobrando.id }}
+            aoBaixar={(forma) => baixar(cobrando, forma)} />
+        )}
         <div className="botoes">
           <button className="btn btn-linha" onClick={() => csvManifestoCargas(S)}>⬇️ Manifesto de cargas (Excel)</button>
           <button className="btn btn-linha" onClick={() => csvPassageiros(S)}>⬇️ Lista de passageiros (Excel)</button>
