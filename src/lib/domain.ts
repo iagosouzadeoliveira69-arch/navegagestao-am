@@ -65,6 +65,8 @@ export interface Destino {
   horas: number; // horas de navegação desde a origem (subindo)
   rede: number; // preço da passagem em rede
   camarote: number; // preço da passagem em camarote
+  lat?: number; lon?: number; // coordenadas aproximadas do porto (GPS/ETA)
+  distanciaKm?: number; // distância fluvial aproximada desde a origem
 }
 
 export interface ParamCenario { nome: string; regua: number; limiteT: number; taxaSeca: number; transbordo: boolean }
@@ -227,10 +229,10 @@ export function configPadrao(): Config {
     destinos: [
       // Preços de rede calibrados pela tabela real da FB Samaúma (15/12/2026):
       // Manaus→Benjamin Constant/Tabatinga R$ 510 (alimentação+transporte).
-      { nome: 'Coari', cor: CORES[0], freteKg: 1.5, freteM3: 420, horas: 26, rede: 230, camarote: 600 },
-      { nome: 'Tefé', cor: CORES[1], freteKg: 2.1, freteM3: 560, horas: 44, rede: 340, camarote: 900 },
-      { nome: 'Benjamin Constant', cor: CORES[3 % CORES.length], freteKg: 3.2, freteM3: 800, horas: 64, rede: 510, camarote: 1400 },
-      { nome: 'Tabatinga', cor: CORES[2], freteKg: 3.4, freteM3: 860, horas: 68, rede: 510, camarote: 1400 },
+      { nome: 'Coari', lat: -4.08, lon: -63.14, distanciaKm: 363, cor: CORES[0], freteKg: 1.5, freteM3: 420, horas: 26, rede: 230, camarote: 600 },
+      { nome: 'Tefé', lat: -3.35, lon: -64.71, distanciaKm: 672, cor: CORES[1], freteKg: 2.1, freteM3: 560, horas: 44, rede: 340, camarote: 900 },
+      { nome: 'Benjamin Constant', lat: -4.38, lon: -70.03, distanciaKm: 1568, cor: CORES[3 % CORES.length], freteKg: 3.2, freteM3: 800, horas: 64, rede: 510, camarote: 1400 },
+      { nome: 'Tabatinga', lat: -4.23, lon: -69.94, distanciaKm: 1628, cor: CORES[2], freteKg: 3.4, freteM3: 860, horas: 68, rede: 510, camarote: 1400 },
     ],
     capM3: 720, // porte Samaúma: porões + convés (calibrar com a tabela de capacidades)
     capPassageiros: 693, // lotação real da FB Samaúma (placa de bordo, 15/12/2026)
@@ -671,3 +673,16 @@ export const PRODUTOS_PADRAO: ProdutoPadrao[] = [
   { id: 'gas13', nome: 'Botijão de gás 13 kg', unidade: 'botijões', pesoKg: 28, m3: 0.09, tipo: 'pesada' },
   { id: 'outro', nome: 'Outro produto (peso/cubagem por unidade)', unidade: 'unidades', pesoKg: 0, m3: 0, tipo: 'caixa' },
 ];
+
+/* Velocidade e previsão de chegada (GPS do aparelho) */
+export function distanciaRetaKm(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const R = 6371, rad = (g: number) => (g * Math.PI) / 180;
+  const dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+/* Fator de sinuosidade do rio: distância fluvial ≈ reta × 1,25 (estimativa). */
+export const FATOR_RIO = 1.25;
+export function etaHoras(distanciaKm: number, velocidadeKmh: number) {
+  return velocidadeKmh > 0.5 ? distanciaKm / velocidadeKmh : null;
+}
