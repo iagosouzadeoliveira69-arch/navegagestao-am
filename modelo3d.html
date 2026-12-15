@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FB Samaúma — Modelo 3D Interativo | NavegaGestão AM</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI",system-ui,Roboto,Arial,sans-serif;background:#0a1f33;color:#eaf2f9;overflow:hidden}
+  #c{position:fixed;inset:0}
+  .painel{position:fixed;top:14px;left:14px;background:rgba(10,31,51,.88);border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:16px 18px;max-width:340px;backdrop-filter:blur(6px)}
+  .painel h1{font-size:19px;line-height:1.2}
+  .painel p{font-size:12.5px;color:#b9cddd;margin-top:6px;line-height:1.5}
+  .botoes{position:fixed;left:14px;bottom:14px;display:flex;gap:8px;flex-wrap:wrap;max-width:96vw}
+  button{background:#123a5c;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:11px;padding:11px 15px;font-size:13.5px;font-weight:700;cursor:pointer;min-height:46px}
+  button:hover{background:#1b4d78}
+  button.on{background:#f59e0b;color:#231600;border-color:#f59e0b}
+  .legenda{position:fixed;right:14px;top:14px;background:rgba(10,31,51,.88);border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:14px 16px;font-size:12.5px;line-height:1.9;max-width:260px}
+  .legenda b{font-size:13px}
+  .ponto{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+  #info{position:fixed;right:14px;bottom:14px;background:rgba(255,255,255,.96);color:#0a1f33;border-radius:16px;padding:16px 18px;max-width:330px;display:none;box-shadow:0 14px 40px rgba(0,0,0,.4)}
+  #info h2{font-size:16px;margin-bottom:6px}
+  #info p{font-size:13px;line-height:1.55;color:#33475c}
+  .barra{height:10px;background:#e2eaf2;border-radius:99px;overflow:hidden;margin:10px 0 4px}
+  .barra i{display:block;height:100%;background:#0e9f6e}
+  @media(max-width:760px){.painel{max-width:78vw;padding:12px 14px}.painel h1{font-size:16px}.legenda{display:none}#info{left:14px;right:14px;max-width:none;bottom:74px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="c"></div>
+<div class="painel">
+  <h1>🚢 FB Samaúma — Modelo 3D</h1>
+  <p>72,00 m de comprimento · 15,30 m de boca · calado de projeto 2,961 m · lotação 693 passageiros.<br>
+  Arraste para girar, role/pince para zoom. Toque num compartimento para ver ocupação e função.</p>
+</div>
+<div class="legenda">
+  <b>Ocupação observada em 15/12/2026</b><br>
+  <span class="ponto" style="background:#e0523d"></span>Porões de carga — 100%<br>
+  <span class="ponto" style="background:#f59e0b"></span>Redário convés superior — ~95%<br>
+  <span class="ponto" style="background:#2563eb"></span>Redário passadiço — ~80%<br>
+  <span class="ponto" style="background:#0e9f6e"></span>Camarotes / suítes<br>
+  <span class="ponto" style="background:#7dd3fc"></span>Câmara fria · bagageiro
+</div>
+<div class="botoes">
+  <button id="bFora" class="on">Visão externa</button>
+  <button id="bDentro">Entrar na embarcação</button>
+  <button id="bCorte">Corte / raio-X</button>
+  <button id="bGiro">Girar sozinho</button>
+</div>
+<div id="info"><h2 id="infoT"></h2><div class="barra"><i id="infoBarra"></i></div><p id="infoP"></p></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const cena = new THREE.Scene();
+cena.background = new THREE.Color(0x0a1f33);
+cena.fog = new THREE.Fog(0x0a1f33, 220, 420);
+const camera = new THREE.PerspectiveCamera(48, innerWidth/innerHeight, .1, 1000);
+camera.position.set(86, 42, 86);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.getElementById('c').appendChild(renderer.domElement);
+const controles = new OrbitControls(camera, renderer.domElement);
+controles.enableDamping = true;
+controles.maxPolarAngle = Math.PI * .52;
+controles.target.set(0, 6, 0);
+
+cena.add(new THREE.HemisphereLight(0xdff1ff, 0x1c3a55, 1.15));
+const sol = new THREE.DirectionalLight(0xffffff, 2.1);
+sol.position.set(70, 90, 40); cena.add(sol);
+
+// Rio
+const rio = new THREE.Mesh(new THREE.PlaneGeometry(700, 700),
+  new THREE.MeshStandardMaterial({color:0x14506e, roughness:.35, metalness:.1, transparent:true, opacity:.92}));
+rio.rotation.x = -Math.PI/2; rio.position.y = -1.4; cena.add(rio);
+
+const barco = new THREE.Group(); cena.add(barco);
+const clicaveis = [];
+const mat = (cor, op=1) => new THREE.MeshStandardMaterial({color:cor, roughness:.62, metalness:.08, transparent:op<1, opacity:op});
+function caixa(nome, desc, ocup, x,y,z, sx,sy,sz, cor, op=1, pai=barco){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz), mat(cor,op));
+  m.position.set(x,y,z); m.userData = {nome, desc, ocup};
+  pai.add(m); clicaveis.push(m); return m;
+}
+function texto(txt, x,y,z, escala=1){
+  const cv = document.createElement('canvas'); cv.width=512; cv.height=96;
+  const g = cv.getContext('2d');
+  g.fillStyle='rgba(10,31,51,.82)'; g.beginPath(); g.roundRect(6,14,500,68,16); g.fill();
+  g.fillStyle='#fff'; g.font='bold 34px Segoe UI, Arial'; g.textAlign='center'; g.textBaseline='middle';
+  g.fillText(txt, 256, 50);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), transparent:true, depthTest:false}));
+  sp.position.set(x,y,z); sp.scale.set(17*escala, 3.2*escala, 1); barco.add(sp); return sp;
+}
+
+// Casco (72 m x 15,3 m) — proa arredondada à direita (+X)
+const cascoShape = new THREE.Shape();
+cascoShape.moveTo(-36,-7.65); cascoShape.lineTo(24,-7.65);
+cascoShape.quadraticCurveTo(36,-6.4, 36,0); cascoShape.quadraticCurveTo(36,6.4, 24,7.65);
+cascoShape.lineTo(-36,7.65); cascoShape.closePath();
+const cascoGeo = new THREE.ExtrudeGeometry(cascoShape, {depth:3.35, bevelEnabled:false});
+const casco = new THREE.Mesh(cascoGeo, mat(0x24425f));
+casco.rotation.x = Math.PI/2; casco.position.y = 3.35;
+casco.userData = {nome:'Casco — 72,00 m × 15,30 m', desc:'Pontal moldado de 3,350 m e calado de projeto de 2,961 m (plano de arranjo geral PAGLSC-002). É dentro dele que ficam os porões de carga, bagageiro, câmara fria e tanques.', ocup:null};
+barco.add(casco); clicaveis.push(casco);
+const faixa = caixa('Linha d’água','Calado de projeto: 2,961 m. Na seca, cada centímetro de calado decide se a embarcação atraca ou transborda.',null, 0,.1,0, 71.6,.35,15.45, 0xe0523d,.85);
+
+// Porões de carga (dentro do casco) — 100% ocupados
+const poroes = [
+  ['Porão de carga 04 (popa)','Carga geral embarcada pela lateral, descendo por calha. No NavegaGestão, cada lote ganha etiqueta e posição LIFO para sair na ordem das paradas.',100,-27],
+  ['Porão de carga 03','Carga geral. Hoje a identificação é manuscrita no saco; com etiqueta de lote, a conferência vira uma bipagem por lote.',100,-13],
+  ['Porão de carga 02 + bagageiro','Bagageiro dos passageiros e carga. Mala etiquetada libera o corredor do redário e acaba com o extravio sem prova.',100,1],
+  ['Câmara fria','Perecíveis e congelados. Temperatura e porta aberta viram registro no sistema, com alerta para a tripulação.',85,10],
+  ['Porão de carga 01 (proa)','Último a carregar, primeiro a sair nas paradas de destino mais distante — a lógica LIFO desenhada no sistema.',100,20],
+];
+for (const [n,d,o,x] of poroes)
+  caixa(n,d,o, x,1.7,0, 11.5,2.9,13.6, n.includes('fria')?0x7dd3fc:0xe0523d,.92);
+texto('PORÕES DE CARGA · 100%', -6, 5.4, 0, .95);
+
+// Convés principal / carga no convés
+caixa('Convés principal — carga e veículos','Gerador, botijões, tintas, motos, carros e caixas lado a lado (observado em 15/12). Zoneamento por destino e risco é a melhoria desenhada no NavegaGestão.',100, 8,4.3,0, 52,1.6,14.6, 0xd97706,.9);
+texto('CONVÉS DE CARGA', 14, 6.6, 0, .8);
+
+// Redário passadiço (~80%) — 315 redes + 4 camarote
+const passadico = new THREE.Group(); barco.add(passadico);
+caixa('Redário do passadiço — 315 redes','Ocupação observada: ~80%. Ganchos numerados já existem a bordo; vincular passageiro ao gancho organiza a ocupação como assento.',80, -8,7.6,0, 50,3.4,14.4, 0x2563eb,.55, passadico);
+caixa('Camarotes do passadiço','4 lugares em camarote neste convés, junto ao comando na proa.',90, 24,7.6,0, 12,3.4,14.4, 0x0e9f6e,.9, passadico);
+texto('REDÁRIO PASSADIÇO · ~80%', -8, 10.6, 0, .95);
+
+// Redário convés superior (~95%) — 345 redes + 10 camarote
+const superior = new THREE.Group(); barco.add(superior);
+caixa('Redário do convés superior — 345 redes','Ocupação observada: ~95%. É o convés mais cheio da viagem; fila de conferência de passagens durou quase 3 horas na saída de Manaus.',95, -8,11.4,0, 50,3.4,14.4, 0xf59e0b,.55, superior);
+caixa('Suítes do convés superior','10 lugares em camarote/suíte neste convés.',90, 24,11.4,0, 12,3.4,14.4, 0x0e9f6e,.9, superior);
+texto('REDÁRIO SUPERIOR · ~95%', -8, 14.4, 0, .95);
+
+// Tijupá / comando
+caixa('Tijupá e comando','Comando da embarcação e área aberta de proa. Daqui saem as decisões de RPM, rota e parada — o painel do comandante no sistema.',null, 26,14.6,0, 14,2.6,11, 0xe8eff5,.95);
+texto('COMANDO', 26, 17.2, 0, .75);
+texto('PROA →', 40, 3, 0, .8);
+texto('← POPA', -40, 3, 0, .8);
+
+// Redes decorativas (fileiras)
+const redeMat = new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:.35});
+for (const y of [7.0, 10.8]) for (let i=0;i<26;i++){
+  const x = -31 + i*1.85;
+  for (const z of [-4.6, 0, 4.6]){
+    const pts = [new THREE.Vector3(x-1.5,y+1.1,z), new THREE.Vector3(x,y-.55,z), new THREE.Vector3(x+1.5,y+1.1,z)];
+    barco.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), redeMat));
+  }
+}
+
+// Interação: clique/toque num compartimento
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let down = null;
+renderer.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX-down[0], e.clientY-down[1]) > 6) return;
+  mouse.set((e.clientX/innerWidth)*2-1, -(e.clientY/innerHeight)*2+1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(clicaveis.filter(m=>m.visible && m.parent.visible))[0];
+  const info = document.getElementById('info');
+  if (!hit){ info.style.display='none'; return; }
+  const u = hit.object.userData;
+  document.getElementById('infoT').textContent = u.nome + (u.ocup!=null ? ` — ${u.ocup}% ocupado` : '');
+  document.getElementById('infoP').textContent = u.desc;
+  document.getElementById('infoBarra').style.width = (u.ocup ?? 0) + '%';
+  document.getElementById('infoBarra').style.background = u.ocup>=95 ? '#e0523d' : u.ocup>=85 ? '#f59e0b' : '#0e9f6e';
+  info.style.display = 'block';
+});
+
+// Vistas
+let destinoCam = null, destinoAlvo = null;
+function voarPara(pos, alvo){ destinoCam = new THREE.Vector3(...pos); destinoAlvo = new THREE.Vector3(...alvo); }
+const botoes = {bFora:document.getElementById('bFora'), bDentro:document.getElementById('bDentro'), bCorte:document.getElementById('bCorte'), bGiro:document.getElementById('bGiro')};
+function ativar(b){ for (const k in botoes) if(k!=='bGiro') botoes[k].classList.toggle('on', botoes[k]===b); }
+botoes.bFora.onclick = () => { ativar(botoes.bFora); superior.visible = passadico.visible = true; voarPara([86,42,86],[0,6,0]); };
+botoes.bDentro.onclick = () => { ativar(botoes.bDentro); superior.visible = passadico.visible = true; voarPara([-30,9.2,0],[30,8.2,0]); };
+botoes.bCorte.onclick = () => { ativar(botoes.bCorte); superior.visible = false; voarPara([30,58,64],[0,3,0]); };
+botoes.bGiro.onclick = () => { controles.autoRotate = !controles.autoRotate; controles.autoRotateSpeed = 1.1; botoes.bGiro.classList.toggle('on', controles.autoRotate); };
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+(function animar(){
+  requestAnimationFrame(animar);
+  if (destinoCam){ camera.position.lerp(destinoCam,.055); controles.target.lerp(destinoAlvo,.07);
+    if (camera.position.distanceTo(destinoCam) < .4) destinoCam = null; }
+  rio.position.y = -1.4 + Math.sin(performance.now()/1400)*.08;
+  controles.update(); renderer.render(cena, camera);
+})();
+</script>
+</body>
+</html>
