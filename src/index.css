@@ -352,3 +352,57 @@ header button.online-pill,header button.offline-pill{font-family:inherit;cursor:
   .meters{grid-template-columns:1fr}
   nav button{width:70px}
 }
+
+/* --- Densidade: menos rolagem no celular e no notebook --- */
+@media(max-width:760px){
+  header{padding:8px 12px}
+  .logo-mark{width:36px;height:36px;font-size:19px}
+  .logo h1{font-size:16px}
+  .logo p{display:none}
+  .header-actions{gap:6px}
+  main{padding:12px 12px 96px}
+  .mod-head{margin-bottom:12px}
+  .mod-head h2{font-size:21px}
+  .mod-head p{font-size:13px;line-height:1.4}
+  .card{padding:14px;border-radius:14px}
+  .card-t{font-size:15px;margin-bottom:8px}
+  .grid{gap:10px}
+  .grid-kpi{grid-template-columns:1fr 1fr}
+  .kpi-value{font-size:24px;margin:4px 0 0}
+  .kpi-sub{font-size:12px}
+  .bar{margin:8px 0 6px}
+  .timeline{margin:4px 0 0}
+  .tl-dot{width:36px;height:36px;font-size:16px}
+  .tl-step::before{top:17px}
+  .tl-name{font-size:12px;margin-top:5px}
+  .tl-desc{display:none}
+  .consultoria-note{padding:12px 14px;margin-bottom:12px}
+  .form-grid{gap:10px}
+  .form-grid label{font-size:12px;gap:4px}
+  .form-grid input,.form-grid select,.scan-input{min-height:46px;padding:10px}
+  .btn{min-height:46px}
+  nav button{width:68px;min-height:54px}
+  nav button .ico{font-size:19px}
+  td{padding:8px}
+  .zone{min-height:88px}
+  .slider-row{margin:12px 0}
+  .dre-row{padding:7px 0}
+  .hint{margin-top:6px}
+}
+@media(max-width:420px){
+  .grid-kpi{grid-template-columns:1fr 1fr}
+  .meters{grid-template-columns:1fr 1fr}
+}
+@media(min-width:1024px){
+  header{padding:12px 32px}
+  .logo-mark{width:46px;height:46px;font-size:24px}
+  nav{top:70px;height:calc(100vh - 70px);padding:18px 14px}
+  nav button{padding:11px 14px;min-height:46px}
+  main{padding:24px 36px 56px}
+  .mod-head{margin-bottom:16px}
+  .mod-head h2{font-size:27px}
+  .card{padding:20px}
+  .grid{gap:16px}
+  .kpi-value{font-size:33px}
+  td{padding:9px 12px}
+}
