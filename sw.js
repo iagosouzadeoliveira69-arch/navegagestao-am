@@ -2,9 +2,9 @@
    Guarda TODOS os arquivos do app na primeira visita, para abrir sem sinal
    no rio. Dados do banco (Supabase) não passam por aqui: o app guarda a
    viagem no aparelho e sincroniza quando o sinal volta. */
-const VERSAO = '19ad0bd3d6';
+const VERSAO = 'dad12c1c2a';
 const CACHE = 'navegagestao-' + VERSAO;
-const ARQUIVOS = ["./","./index.html","./assets/index-DwJnORYr.js","./assets/index-CspqeAbR.css","./favicon.svg","./icon-192.png","./icon-512.png","./icons.svg","./manifest.webmanifest","./modelo3d.html"];
+const ARQUIVOS = ["./","./index.html","./assets/index-4iueOQoW.js","./assets/index-aYNzaHXB.css","./favicon.svg","./icon-192.png","./icon-512.png","./icons.svg","./manifest.webmanifest","./modelo3d.html","./vendor/OrbitControls.js","./vendor/three.module.min.js"];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
@@ -29,7 +29,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(req)
         .then((res) => { const cp = res.clone(); caches.open(CACHE).then((c) => c.put('./index.html', cp)); return res; })
-        .catch(() => caches.match('./index.html')),
+        .catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match('./index.html'))),
     );
     return;
   }
