@@ -2,6 +2,8 @@
    Extrai emitente, destinatário, itens e peso do transporte para criar os
    lotes automaticamente, sem digitação e sem certificado digital. */
 
+import { novoCodigo, produtoPadraoParaItem, type Carga } from './domain';
+
 export interface ItemNFe {
   nome: string;
   quantidade: number;
@@ -81,3 +83,31 @@ export function lerXmlNFe(xml: string): NotaFiscal {
 /* Cubagem estimada por kg quando o produto não está no catálogo padrão:
    referência conservadora para carga geral; conferir com trena/balança. */
 export const M3_POR_KG_PADRAO = 0.0015;
+
+/** Lotes (uma etiqueta por item) criados a partir da nota, já com a chave de
+    44 dígitos gravada para bloquear importação duplicada do mesmo XML. */
+export function lotesDaNota(nota: NotaFiscal, destino: string, agoraMs = Date.now()): Carga[] {
+  const chave = nota.chave.replace(/\D/g, '');
+  return nota.itens.map((i) => {
+    const padrao = produtoPadraoParaItem(i.nome);
+    const peso = i.pesoKg > 0 ? i.pesoKg : Math.round(i.quantidade * (padrao?.pesoKg ?? 0));
+    const m3 = padrao ? Math.round(i.quantidade * padrao.m3 * 100) / 100 : Math.round(peso * M3_POR_KG_PADRAO * 100) / 100;
+    return {
+      id: novoCodigo('NG'),
+      nome: i.nome,
+      destino,
+      recebedor: nota.destinatario || `Retirada no porto — ${destino}`,
+      remetente: nota.emitente || undefined,
+      peso: Math.max(peso, 1),
+      m3: Math.max(m3, 0.01),
+      tipo: padrao?.tipo ?? 'caixa',
+      zona: null,
+      status: 'porto' as const,
+      quantidade: i.quantidade,
+      notaFiscal: nota.numero ? `NF ${nota.numero}` : (chave || undefined),
+      chaveNFe: chave.length === 44 ? chave : undefined,
+      criadoEm: agoraMs,
+      atualizadoEm: agoraMs,
+    };
+  });
+}

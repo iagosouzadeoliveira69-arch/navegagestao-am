@@ -3,13 +3,13 @@ import {
   ETAPAS, LIMITE_DESEQUILIBRIO, PRODUTOS_PADRAO, STATUS_LABEL, ZONAS,
   avaliarEstufagem, calcDRE, capZonaM3, cargasAtivas, cenarioAtual, consumoLh, consumoReal, corDestino,
   cubagemTotal, destino, embarcadas, fmtBRL, fmtDataHora, fmtNum, horasViagem, lotacaoTrechos, nomesDestinos,
-  novoCodigo, pesoRealT, previsoes, sugerirZona, valorFreteCarga,
+  destinoDaNota, notaJaImportada, novoCodigo, pesoRealT, podeVerFinanceiro, previsoes, sugerirZona, valorFreteCarga,
   type Canhoto, type Carga, type Estado, type TipoCarga,
 } from '../lib/domain';
 import { CanhotoModal, VerCanhoto } from './Canhoto';
 import { Barra, Cabecalho, CampoNum, CodigoBarras, Modal, Nota, SoLeitura, agora, corFaixa, imprimir, type ModProps } from './comum';
 import { Scanner, cameraDisponivel } from './Scanner';
-import { M3_POR_KG_PADRAO, lerXmlNFe, type NotaFiscal } from '../lib/nfe';
+import { lerXmlNFe, lotesDaNota, type NotaFiscal } from '../lib/nfe';
 
 /* ---------- Ações sobre volumes (com as permissões de cada papel) ---------- */
 function useAcoes(p: ModProps) {
@@ -105,7 +105,8 @@ export function Painel(p: ModProps) {
   const kpis = [
     { label: 'Ocupação do porão', value: fmtNum(occ) + '%', sub: `${fmtNum(cubagemTotal(S), 1)} m³ de ${S.config.capM3} m³`, pct: occ, cor: corFaixa(occ >= m.ocupacao, occ >= m.ocupacao * 0.65), orcado: m.ocupacao + '%', tag: occ >= m.ocupacao ? ['tag-ok', 'Na meta'] : ['tag-warn', 'Abaixo da meta'] },
     { label: real.lh ? 'Consumo real' : 'Consumo estimado', value: fmtNum(lh) + ' L/h', sub: real.lh ? `${fmtNum(real.litros!)} L em ${fmtNum(real.horas!, 1)} h de horímetro` : `pelo peso real (${fmtNum(pesoRealT(S), 1)} t) e ${fmtNum(S.combustivel.rpm)} RPM`, pct: (lh / 160) * 100, cor: corFaixa(lh <= m.lh, lh <= m.lh * 1.3), orcado: m.lh + ' L/h', tag: lh <= m.lh ? ['tag-ok', 'Econômico'] : ['tag-bad', 'Acima da meta'] },
-    { label: 'Lucro da viagem', value: fmtBRL(dre.lucro), sub: `Margem de ${fmtNum(dre.margem, 1)}% sobre ${fmtBRL(dre.receita)}`, pct: Math.max(dre.margem * 3, 0), cor: dre.lucro >= 0 ? 'var(--emerald)' : 'var(--coral)', orcado: fmtBRL(m.lucro), tag: dre.lucro >= m.lucro ? ['tag-ok', 'Na meta'] : dre.lucro >= 0 ? ['tag-warn', 'Abaixo da meta'] : ['tag-bad', 'Prejuízo'] },
+    // resultado financeiro só para quem pode ver o DRE (dono)
+    ...(podeVerFinanceiro(p.papel) ? [{ label: 'Lucro da viagem', value: fmtBRL(dre.lucro), sub: `Margem de ${fmtNum(dre.margem, 1)}% sobre ${fmtBRL(dre.receita)}`, pct: Math.max(dre.margem * 3, 0), cor: dre.lucro >= 0 ? 'var(--emerald)' : 'var(--coral)', orcado: fmtBRL(m.lucro), tag: dre.lucro >= m.lucro ? ['tag-ok', 'Na meta'] : dre.lucro >= 0 ? ['tag-warn', 'Abaixo da meta'] : ['tag-bad', 'Prejuízo'] }] : []),
     { label: 'Nível do rio', value: fmtNum(S.reguaHoje ?? cen.regua, 1) + ' m', sub: `${cen.nome} · calado máx. ${cen.limiteT} t${S.reguaHoje == null ? ' · régua de referência' : ' · medido hoje'}`, pct: ((S.reguaHoje ?? cen.regua) / 30) * 100, cor: S.cenario === 'cheia' ? 'var(--emerald)' : S.cenario === 'vazante' ? '#f59e0b' : 'var(--coral)', orcado: `≥ ${S.config.limiarRegua.cheia} m`, tag: S.cenario === 'cheia' ? ['tag-ok', 'Navegação plena'] : S.cenario === 'vazante' ? ['tag-warn', 'Atenção'] : ['tag-bad', 'Seca crítica'] },
   ];
 
@@ -209,6 +210,9 @@ export function Recebimento(p: ModProps) {
   const previaLote = valorFreteCarga(S, { peso: pesoLote, m3: m3Lote, destino: form.destino });
 
   const [nota, setNota] = useState<NotaFiscal | null>(null);
+  const [confirmaDestinoNota, setConfirmaDestinoNota] = useState(false);
+  const destinoNota = nota ? destinoDaNota(nota.municipioDestino, dests) : null;
+  const destinoDivergente = !!nota && !!nota.municipioDestino && destinoNota !== form.destino;
 
   async function aoEscolherXml(e: React.ChangeEvent<HTMLInputElement>) {
     const arq = e.target.files?.[0];
@@ -216,10 +220,19 @@ export function Recebimento(p: ModProps) {
     if (!arq) return;
     try {
       const nf = lerXmlNFe(await arq.text());
+      if (notaJaImportada(S.cargas, nf.chave)) {
+        setNota(null);
+        setAviso({ t: `Esta nota (NF ${nf.numero || nf.chave}) já foi importada nesta viagem — importação duplicada bloqueada para não duplicar lotes e frete.`, tipo: 'bad' });
+        return;
+      }
+      const dest = destinoDaNota(nf.municipioDestino, dests);
       setNota(nf);
+      setConfirmaDestinoNota(false);
       setLote({ ...lote, notaFiscal: nf.numero ? `NF ${nf.numero}` : nf.chave });
-      setForm({ ...form, remetente: nf.emitente || form.remetente, recebedor: nf.destinatario || form.recebedor });
-      setAviso({ t: `Nota ${nf.numero || ''} lida: ${nf.itens.length} item(ns) de ${nf.emitente} para ${nf.destinatario}${nf.municipioDestino ? ` (${nf.municipioDestino})` : ''}. Confira o destino e confirme para criar os lotes.`, tipo: 'ok' });
+      setForm({ ...form, destino: dest ?? form.destino, remetente: nf.emitente || form.remetente, recebedor: nf.destinatario || form.recebedor });
+      setAviso(dest
+        ? { t: `Nota ${nf.numero || ''} lida: ${nf.itens.length} item(ns) de ${nf.emitente} para ${nf.destinatario} (${nf.municipioDestino}). Destino ajustado para ${dest}, conforme a nota. Confira e confirme para criar os lotes.`, tipo: 'ok' }
+        : { t: `Nota ${nf.numero || ''} lida: ${nf.itens.length} item(ns) de ${nf.emitente} para ${nf.destinatario}${nf.municipioDestino ? ` (${nf.municipioDestino})` : ''}. Atenção: o município da nota não é uma parada da rota — confira o destino dos lotes antes de confirmar.`, tipo: 'warn' });
     } catch (err) {
       setNota(null);
       setAviso({ t: err instanceof Error ? err.message : 'Não consegui ler este XML.', tipo: 'bad' });
@@ -228,37 +241,33 @@ export function Recebimento(p: ModProps) {
 
   function confirmarNota() {
     if (!pode || !nota) return;
-    const novas: Carga[] = nota.itens.map((i) => {
-      const padrao = PRODUTOS_PADRAO.find((x) => x.id !== 'outro' && i.nome.toLowerCase().includes(x.nome.split(' ')[1]?.toLowerCase() ?? ''));
-      const peso = i.pesoKg > 0 ? i.pesoKg : Math.round(i.quantidade * (padrao?.pesoKg ?? 0));
-      const m3 = padrao ? Math.round(i.quantidade * padrao.m3 * 100) / 100 : Math.round(peso * M3_POR_KG_PADRAO * 100) / 100;
-      return {
-        id: novoCodigo('NG'),
-        nome: i.nome,
-        destino: form.destino,
-        recebedor: nota.destinatario || form.recebedor.trim() || `Retirada no porto — ${form.destino}`,
-        remetente: nota.emitente || undefined,
-        peso: Math.max(peso, 1),
-        m3: Math.max(m3, 0.01),
-        tipo: padrao?.tipo ?? 'caixa',
-        zona: null,
-        status: 'porto' as const,
-        quantidade: i.quantidade,
-        notaFiscal: nota.numero ? `NF ${nota.numero}` : nota.chave,
-        criadoEm: agora(),
-        atualizadoEm: agora(),
-      };
-    });
+    if (notaJaImportada(S.cargas, nota.chave)) {
+      setAviso({ t: `Esta nota (NF ${nota.numero || nota.chave}) já foi importada nesta viagem — importação duplicada bloqueada.`, tipo: 'bad' });
+      setNota(null);
+      return;
+    }
+    if (destinoDivergente && !confirmaDestinoNota) {
+      setAviso({ t: `O destino selecionado (${form.destino}) é diferente do município da nota (${nota.municipioDestino}). Confirme no quadro da nota se os lotes vão mesmo para ${form.destino}.`, tipo: 'warn' });
+      return;
+    }
+    const novas = lotesDaNota(nota, form.destino, agora());
+    if (!nota.destinatario && form.recebedor.trim()) novas.forEach((c) => { c.recebedor = form.recebedor.trim(); });
     p.atualizar((s) => ({ ...s, cargas: [...s.cargas, ...novas] }));
     setEtiqueta(novas[0] ?? null);
     setAviso({ t: `${novas.length} lote(s) criados da nota ${nota.numero || ''} para ${form.destino}. Imprima as etiquetas em Volumes & Entregas e bipe cada lote no embarque.`, tipo: 'ok' });
     setNota(null);
+    setConfirmaDestinoNota(false);
   }
 
   function registrarLote() {
     if (!pode) return;
     if (!(qtdLote > 0)) { setAviso({ t: 'Informe a quantidade do lote (ex.: 400 sacas).', tipo: 'bad' }); return; }
     if (!(pesoLote > 0) || !(m3Lote > 0)) { setAviso({ t: 'Peso e cubagem do lote precisam ser maiores que zero — confira o produto e a quantidade.', tipo: 'bad' }); return; }
+    const chaveLote = lote.notaFiscal.replace(/\D/g, '');
+    if (chaveLote.length === 44 && notaJaImportada(S.cargas, chaveLote)) {
+      setAviso({ t: 'Esta nota (chave de 44 dígitos) já foi importada nesta viagem — lote duplicado bloqueado.', tipo: 'bad' });
+      return;
+    }
     const nova: Carga = {
       id: novoCodigo('NG'),
       nome: prod.id === 'outro' ? (form.nome.trim() || 'Lote') : prod.nome,
@@ -273,6 +282,7 @@ export function Recebimento(p: ModProps) {
       status: 'porto',
       quantidade: qtdLote,
       notaFiscal: lote.notaFiscal.trim() || undefined,
+      chaveNFe: chaveLote.length === 44 ? chaveLote : undefined,
       criadoEm: agora(),
       atualizadoEm: agora(),
     };
@@ -377,12 +387,21 @@ export function Recebimento(p: ModProps) {
                   </div>
                   <div className="form-grid" style={{ marginTop: 10 }}>
                     <label>Destino dos lotes
-                      <select value={form.destino} disabled={!pode} onChange={(e) => setForm({ ...form, destino: e.target.value })}>
+                      <select value={form.destino} disabled={!pode} onChange={(e) => { setForm({ ...form, destino: e.target.value }); setConfirmaDestinoNota(false); }}>
                         {dests.map((x) => <option key={x} value={x}>{x}</option>)}
                       </select>
                     </label>
                   </div>
-                  <button className="btn btn-primario" style={{ width: '100%', marginTop: 10 }} disabled={!pode} onClick={confirmarNota}>
+                  {destinoDivergente && (
+                    <div className="alert alert-warn" style={{ marginTop: 10, flexDirection: 'column', alignItems: 'flex-start' }}>
+                      <span>⚠️ O município da nota é <b>{nota.municipioDestino}</b>{destinoNota ? <> (parada <b>{destinoNota}</b> da rota)</> : ' (não é uma parada da rota)'}, mas o destino selecionado é <b>{form.destino}</b>.</span>
+                      <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <input type="checkbox" checked={confirmaDestinoNota} disabled={!pode} onChange={(e) => setConfirmaDestinoNota(e.target.checked)} />
+                        Confirmo que os lotes vão para {form.destino}, diferente do município da nota
+                      </label>
+                    </div>
+                  )}
+                  <button className="btn btn-primario" style={{ width: '100%', marginTop: 10 }} disabled={!pode || (destinoDivergente && !confirmaDestinoNota)} onClick={confirmarNota}>
                     Criar {nota.itens.length} lote(s) da nota
                   </button>
                   <p className="hint">Peso rateado pelo peso bruto da nota quando informado; cubagem pelo catálogo padrão ou estimada — confira na balança/trena.</p>

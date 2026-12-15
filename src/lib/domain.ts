@@ -38,7 +38,8 @@ export interface Carga {
   canhoto?: Canhoto;
   removido?: boolean;
   quantidade?: number; // lote: nº de unidades (ex.: 400 sacas) — 1 etiqueta para o lote
-  notaFiscal?: string; // chave/número da NF do lote
+  notaFiscal?: string; // número exibido da NF do lote (ex.: "NF 123")
+  chaveNFe?: string; // chave de acesso de 44 dígitos (trava contra importação duplicada)
   criadoEm?: number;
   atualizadoEm: number;
 }
@@ -206,6 +207,8 @@ export const PAPEIS: Record<Papel, InfoPapel> = {
 };
 export const podeVer = (p: Papel, m: ModuloId) => PAPEIS[p].modulos.includes(m);
 export const podeEditar = (p: Papel, m: ModuloId) => PAPEIS[p].podeEditar.includes(m);
+/** Resultado financeiro (lucro/margem/receita) só para quem pode ver o DRE. */
+export const podeVerFinanceiro = (p: Papel) => podeVer(p, 'dre');
 
 /* ---------- Identificadores ---------- */
 const ALFA = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // sem 0/O/1/I para não confundir
@@ -654,15 +657,67 @@ export const fmtDataHora = (d: Date | number) =>
    e afins): peso e cubagem típicos por unidade. No lote, informa-se só a
    quantidade e o sistema calcula peso, cubagem e frete — sem bipar unidade
    por unidade. Valores de referência, ajustáveis na prática de cada rota. */
-export interface ProdutoPadrao { id: string; nome: string; unidade: string; pesoKg: number; m3: number; tipo: TipoCarga }
+export interface ProdutoPadrao { id: string; nome: string; unidade: string; pesoKg: number; m3: number; tipo: TipoCarga; palavrasChave: string[] }
 export const PRODUTOS_PADRAO: ProdutoPadrao[] = [
-  { id: 'cimento50', nome: 'Saca de cimento 50 kg', unidade: 'sacas', pesoKg: 50, m3: 0.035, tipo: 'pesada' },
-  { id: 'cimento25', nome: 'Saca de cimento 25 kg', unidade: 'sacas', pesoKg: 25, m3: 0.018, tipo: 'pesada' },
-  { id: 'tijolo', nome: 'Tijolo cerâmico (milheiro)', unidade: 'milheiros', pesoKg: 1800, m3: 1.1, tipo: 'pesada' },
-  { id: 'telha', nome: 'Telha de fibrocimento', unidade: 'telhas', pesoKg: 18, m3: 0.06, tipo: 'frágil' },
-  { id: 'madeira', nome: 'Madeira serrada (m³)', unidade: 'm³', pesoKg: 700, m3: 1, tipo: 'pesada' },
-  { id: 'arroz50', nome: 'Fardo de arroz 50 kg', unidade: 'fardos', pesoKg: 50, m3: 0.07, tipo: 'fardo' },
-  { id: 'acucar50', nome: 'Saca de açúcar 50 kg', unidade: 'sacas', pesoKg: 50, m3: 0.06, tipo: 'fardo' },
-  { id: 'gas13', nome: 'Botijão de gás 13 kg', unidade: 'botijões', pesoKg: 28, m3: 0.09, tipo: 'pesada' },
-  { id: 'outro', nome: 'Outro produto (peso/cubagem por unidade)', unidade: 'unidades', pesoKg: 0, m3: 0, tipo: 'caixa' },
+  { id: 'cimento50', nome: 'Saca de cimento 50 kg', unidade: 'sacas', pesoKg: 50, m3: 0.035, tipo: 'pesada', palavrasChave: ['cimento'] },
+  { id: 'cimento25', nome: 'Saca de cimento 25 kg', unidade: 'sacas', pesoKg: 25, m3: 0.018, tipo: 'pesada', palavrasChave: ['cimento'] },
+  { id: 'tijolo', nome: 'Tijolo cerâmico (milheiro)', unidade: 'milheiros', pesoKg: 1800, m3: 1.1, tipo: 'pesada', palavrasChave: ['tijolo', 'ceramico', 'bloco ceramico'] },
+  { id: 'telha', nome: 'Telha de fibrocimento', unidade: 'telhas', pesoKg: 18, m3: 0.06, tipo: 'frágil', palavrasChave: ['telha', 'fibrocimento'] },
+  { id: 'madeira', nome: 'Madeira serrada (m³)', unidade: 'm³', pesoKg: 700, m3: 1, tipo: 'pesada', palavrasChave: ['madeira', 'serrada', 'tabua', 'caibro'] },
+  { id: 'arroz50', nome: 'Fardo de arroz 50 kg', unidade: 'fardos', pesoKg: 50, m3: 0.07, tipo: 'fardo', palavrasChave: ['arroz'] },
+  { id: 'acucar50', nome: 'Saca de açúcar 50 kg', unidade: 'sacas', pesoKg: 50, m3: 0.06, tipo: 'fardo', palavrasChave: ['acucar'] },
+  { id: 'gas13', nome: 'Botijão de gás 13 kg', unidade: 'botijões', pesoKg: 28, m3: 0.09, tipo: 'pesada', palavrasChave: ['botijao', 'glp', 'gas de cozinha'] },
+  { id: 'outro', nome: 'Outro produto (peso/cubagem por unidade)', unidade: 'unidades', pesoKg: 0, m3: 0, tipo: 'caixa', palavrasChave: [] },
 ];
+
+/** Minúsculas, sem acentos e com espaços simples — para casar nomes da NF-e
+    e municípios com o catálogo e com a rota. */
+export function normalizarTexto(t: string): string {
+  return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function contemPalavra(textoNorm: string, palavraNorm: string): boolean {
+  return new RegExp(`(^| )${palavraNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`).test(textoNorm);
+}
+
+/** Produto padrão de um item da NF-e, pelas palavras-chave do catálogo.
+    (Antes casava pela segunda palavra do nome — "de" em "Saca de cimento" —
+    e quase todo item virava cimento.) O peso no nome ("25 kg") desempata
+    produtos da mesma família; sem peso no nome, vale o primeiro do catálogo. */
+export function produtoPadraoParaItem(nomeItem: string): ProdutoPadrao | null {
+  const nome = normalizarTexto(nomeItem);
+  if (!nome) return null;
+  const pesoNoNome = nome.match(/(\d+(?:[.,]\d+)?) ?kg\b/);
+  const kg = pesoNoNome ? parseFloat(pesoNoNome[1].replace(',', '.')) : null;
+  let melhor: ProdutoPadrao | null = null;
+  let melhorPontos = 0;
+  for (const prod of PRODUTOS_PADRAO) {
+    if (prod.id === 'outro') continue;
+    let pontos = 0;
+    for (const chave of prod.palavrasChave) {
+      const c = normalizarTexto(chave);
+      if (c && contemPalavra(nome, c)) pontos += c.length;
+    }
+    if (!pontos) continue;
+    if (kg != null && prod.pesoKg === kg) pontos += 100;
+    if (pontos > melhorPontos) { melhor = prod; melhorPontos = pontos; }
+  }
+  return melhor;
+}
+
+/** Destino da rota que corresponde ao município da NF-e (sem acento/caixa).
+    Devolve null quando o município não é uma parada da rota. */
+export function destinoDaNota(municipio: string, destinos: string[]): string | null {
+  const m = normalizarTexto(municipio);
+  if (!m) return null;
+  return destinos.find((d) => normalizarTexto(d) === m)
+    ?? destinos.find((d) => contemPalavra(m, normalizarTexto(d)) || contemPalavra(normalizarTexto(d), m))
+    ?? null;
+}
+
+/** A nota (pela chave de 44 dígitos) já entrou nesta viagem? */
+export function notaJaImportada(cargas: Pick<Carga, 'chaveNFe' | 'notaFiscal' | 'removido'>[], chave: string): boolean {
+  const c = chave.replace(/\D/g, '');
+  if (c.length !== 44) return false;
+  return cargas.some((x) => !x.removido && (x.chaveNFe === c || x.notaFiscal?.replace(/\D/g, '') === c));
+}

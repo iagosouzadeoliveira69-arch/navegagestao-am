@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { csvHistorico, csvManifestoCargas, csvPassageiros } from '../lib/arquivos';
 import {
-  calcDRE, cargasAtivas, cenarioAtual, fecharViagem, fmtBRL, fmtNum, pesoRealT, resumir,
+  calcDRE, cargasAtivas, cenarioAtual, fecharViagem, fmtBRL, fmtNum, pesoRealT, podeVerFinanceiro, resumir,
   type Cenario,
 } from '../lib/domain';
 import { Cabecalho, Nota, imprimir, type ModProps } from './comum';
@@ -58,6 +58,7 @@ export function DRE(p: ModProps) {
 export function Historico(p: ModProps) {
   const { S } = p;
   const pode = p.pode('historico');
+  const financeiro = podeVerFinanceiro(p.papel); // lucro/receita só para quem vê o DRE
   const [confirmando, setConfirmando] = useState(false);
   const atual = resumir(S);
   const h = S.historico;
@@ -79,8 +80,8 @@ export function Historico(p: ModProps) {
       <div className="card">
         <h3 className="card-t">💰 Viagem atual: {S.viagemNome}</h3>
         <div className="grid grid-kpi">
-          <div><div className="kpi-label">Receita</div><div className="kpi-value" style={{ fontSize: 24 }}>{fmtBRL(atual.receita)}</div></div>
-          <div><div className="kpi-label">Lucro</div><div className="kpi-value" style={{ fontSize: 24, color: atual.lucro >= 0 ? 'var(--emerald)' : 'var(--coral)' }}>{fmtBRL(atual.lucro)}</div></div>
+          {financeiro && <div><div className="kpi-label">Receita</div><div className="kpi-value" style={{ fontSize: 24 }}>{fmtBRL(atual.receita)}</div></div>}
+          {financeiro && <div><div className="kpi-label">Lucro</div><div className="kpi-value" style={{ fontSize: 24, color: atual.lucro >= 0 ? 'var(--emerald)' : 'var(--coral)' }}>{fmtBRL(atual.lucro)}</div></div>}
           <div><div className="kpi-label">Volumes / entregues</div><div className="kpi-value" style={{ fontSize: 24 }}>{atual.volumes} / {atual.entregues}</div></div>
           <div><div className="kpi-label">Passageiros</div><div className="kpi-value" style={{ fontSize: 24 }}>{atual.passageiros}</div></div>
         </div>
@@ -105,14 +106,16 @@ export function Historico(p: ModProps) {
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="linha-entre">
-          <h3 className="card-t" style={{ margin: 0 }}>📈 Lucro por viagem</h3>
-          {h.length > 0 && <button className="mini" onClick={() => csvHistorico(h)}>⬇️ Excel</button>}
+          <h3 className="card-t" style={{ margin: 0 }}>{financeiro ? '📈 Lucro por viagem' : '📈 Viagens'}</h3>
+          {financeiro && h.length > 0 && <button className="mini" onClick={() => csvHistorico(h)}>⬇️ Excel</button>}
         </div>
         {[{ ...atual, nome: `${atual.nome} (em andamento)` }, ...h].map((v) => (
           <div className="dre-row" key={v.id + v.nome}>
             <span>{v.nome}<br /><span className="hint">{S.config.cenarios[v.cenario]?.nome ?? v.cenario} · {new Date(v.fechadaEm).toLocaleDateString('pt-BR')}</span></span>
-            <div className="dre-bar"><i style={{ width: (Math.abs(v.lucro) / maxAbs) * 100 + '%', background: v.lucro >= 0 ? 'var(--emerald)' : 'var(--coral)' }} /></div>
-            <span className="dre-val">{fmtBRL(v.lucro)}<br /><span className="hint">{fmtNum(v.margem, 1)}%</span></span>
+            {financeiro
+              ? <><div className="dre-bar"><i style={{ width: (Math.abs(v.lucro) / maxAbs) * 100 + '%', background: v.lucro >= 0 ? 'var(--emerald)' : 'var(--coral)' }} /></div>
+                <span className="dre-val">{fmtBRL(v.lucro)}<br /><span className="hint">{fmtNum(v.margem, 1)}%</span></span></>
+              : <span className="hint">{v.volumes} volumes · {v.passageiros} passageiros · {fmtNum(v.ocupacao)}% de ocupação</span>}
           </div>
         ))}
         {!h.length && <p className="hint">Nenhuma viagem fechada ainda.</p>}
@@ -123,9 +126,9 @@ export function Historico(p: ModProps) {
           <h3 className="card-t">🌊 Média por estação do rio</h3>
           <div className="tabela-rolagem">
             <table>
-              <thead><tr><th>Cenário</th><th>Viagens</th><th>Lucro médio</th><th>Margem</th><th>Ocupação</th><th>Diesel</th></tr></thead>
+              <thead><tr><th>Cenário</th><th>Viagens</th>{financeiro && <><th>Lucro médio</th><th>Margem</th></>}<th>Ocupação</th><th>Diesel</th></tr></thead>
               <tbody>{porCenario.map((x) => (
-                <tr key={x.c}><td>{S.config.cenarios[x.c].nome}</td><td>{x.n}</td><td><b>{fmtBRL(x.lucro)}</b></td><td>{fmtNum(x.margem, 1)}%</td><td>{fmtNum(x.ocup)}%</td><td>{fmtNum(x.litros)} L</td></tr>
+                <tr key={x.c}><td>{S.config.cenarios[x.c].nome}</td><td>{x.n}</td>{financeiro && <><td><b>{fmtBRL(x.lucro)}</b></td><td>{fmtNum(x.margem, 1)}%</td></>}<td>{fmtNum(x.ocup)}%</td><td>{fmtNum(x.litros)} L</td></tr>
               ))}</tbody>
             </table>
           </div>

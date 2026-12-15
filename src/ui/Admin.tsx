@@ -185,7 +185,8 @@ export function Configuracoes(p: ModProps & { substituir: (s: Estado) => void })
 }
 
 /* ================= Equipe (Dono, com login) ================= */
-interface Convite { codigo: string; papel: Papel; usado_por: string | null; criado_em: string }
+interface Convite { codigo: string; papel: Papel; usado_por: string | null; criado_em: string; expira_em?: string | null; revogado_em?: string | null }
+const PAPEIS_CONVIDAVEIS = (Object.keys(PAPEIS) as Papel[]).filter((k) => k !== 'dono');
 
 export function Equipe(p: ModProps & { perfilId: string | null }) {
   const [membros, setMembros] = useState<Perfil[]>([]);
@@ -199,12 +200,12 @@ export function Equipe(p: ModProps & { perfilId: string | null }) {
     if (!supabase) return;
     setCarregando(true);
     try {
-      const [m, c] = await Promise.all([
-        supabase.from('perfis').select('*').order('criado_em'),
-        supabase.from('convites').select('codigo,papel,usado_por,criado_em').order('criado_em', { ascending: false }),
-      ]);
+      const m = await supabase.from('perfis').select('*').order('criado_em');
       if (m.error) throw m.error;
       setMembros(m.data as Perfil[]);
+      // expira_em/revogado_em chegam com a migração de convites; sem ela, lê o formato antigo
+      let c = await supabase.from('convites').select('codigo,papel,usado_por,criado_em,expira_em,revogado_em').order('criado_em', { ascending: false });
+      if (c.error) c = await supabase.from('convites').select('codigo,papel,usado_por,criado_em').order('criado_em', { ascending: false }) as typeof c;
       setConvites((c.data ?? []) as Convite[]);
     } catch (e) { p.avisar(traduzErro(e), 'bad'); } finally { setCarregando(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -233,8 +234,9 @@ export function Equipe(p: ModProps & { perfilId: string | null }) {
           <h3 className="card-t">✉️ Convidar pessoa</h3>
           <div className="form-grid"><label className="cheio">Função
             <select value={papel} onChange={(e) => setPapel(e.target.value as Papel)} disabled={!pode}>
-              {(Object.keys(PAPEIS) as Papel[]).map((k) => <option key={k} value={k}>{PAPEIS[k].ico} {PAPEIS[k].nome}</option>)}
+              {PAPEIS_CONVIDAVEIS.map((k) => <option key={k} value={k}>{PAPEIS[k].ico} {PAPEIS[k].nome}</option>)}
             </select></label></div>
+          <p className="hint">Convite não cria outro dono. O código vale para uma pessoa e expira em 7 dias (após a migração de convites no banco).</p>
           <button className="btn btn-primario" style={{ width: '100%', marginTop: 12 }} disabled={!pode} onClick={async () => {
             try {
               const { data, error } = await supabase!.rpc('criar_convite', { p_papel: papel });
@@ -247,7 +249,7 @@ export function Equipe(p: ModProps & { perfilId: string | null }) {
           {novo && (
             <div className="convite">
               <div className="etq-codigo" style={{ fontSize: 28 }}>{novo.codigo}</div>
-              <p className="hint">Para: {PAPEIS[novo.papel].nome}. Vale para uma pessoa.</p>
+              <p className="hint">Para: {PAPEIS[novo.papel].nome}. Vale para uma pessoa, por 7 dias.</p>
               <div className="botoes">
                 <a className="btn btn-primario" href={`https://wa.me/?text=${encodeURIComponent(texto(novo))}`} target="_blank" rel="noreferrer">Enviar pelo WhatsApp</a>
                 <button className="btn btn-linha" onClick={() => { navigator.clipboard?.writeText(texto(novo)); p.avisar('Convite copiado.', 'ok'); }}>Copiar</button>
@@ -266,7 +268,7 @@ export function Equipe(p: ModProps & { perfilId: string | null }) {
                     const { error } = await supabase!.rpc('alterar_membro', { p_id: m.id, p_papel: e.target.value, p_ativo: m.ativo });
                     if (error) p.avisar(traduzErro(error), 'bad'); else carregar();
                   }}>
-                    {(Object.keys(PAPEIS) as Papel[]).map((k) => <option key={k} value={k}>{PAPEIS[k].nome}</option>)}
+                    {(Object.keys(PAPEIS) as Papel[]).filter((k) => k !== 'dono' || m.papel === 'dono').map((k) => <option key={k} value={k}>{PAPEIS[k].nome}</option>)}
                   </select>
                 </td>
                 <td>{m.id !== p.perfilId && pode && (
@@ -279,9 +281,24 @@ export function Equipe(p: ModProps & { perfilId: string | null }) {
               </tr>
             ))}</tbody>
           </table></div>
-          {convites.some((c) => !c.usado_por) && <>
+          {convites.some((c) => !c.usado_por && !c.revogado_em) && <>
             <h4 className="rotulo">Convites ainda não usados</h4>
-            {convites.filter((c) => !c.usado_por).map((c) => <div key={c.codigo} className="vs"><span className="qr">{c.codigo}</span><span>{PAPEIS[c.papel].nome}</span></div>)}
+            {convites.filter((c) => !c.usado_por && !c.revogado_em).map((c) => {
+              const expirado = !!c.expira_em && new Date(c.expira_em).getTime() < agora();
+              return (
+                <div key={c.codigo} className="vs">
+                  <span className="qr">{c.codigo}</span>
+                  <span>{PAPEIS[c.papel].nome}{c.expira_em ? (expirado ? ' · expirado' : ` · expira ${fmtDataHora(new Date(c.expira_em))}`) : ''}</span>
+                  {pode && 'expira_em' in c && (
+                    <button className="mini perigo" onClick={async () => {
+                      if (!confirm(`Revogar o convite ${c.codigo}? Quem tiver o código não conseguirá mais entrar.`)) return;
+                      const { error } = await supabase!.rpc('revogar_convite', { p_codigo: c.codigo });
+                      if (error) p.avisar(traduzErro(error), 'bad'); else { p.avisar('Convite revogado.', 'ok'); carregar(); }
+                    }}>Revogar</button>
+                  )}
+                </div>
+              );
+            })}
           </>}
         </div>
       </div>
