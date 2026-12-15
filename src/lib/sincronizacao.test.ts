@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  avancarRelogio, carimbarAlteracoes, compararCarimbo, detectarConflitos, fecharViagem,
-  mesclar, mesclarComConflitos, migrar, passagensAtivas, reverterNaoAutorizado, seed,
+  avancarRelogio, carimbarAlteracoes, compararCarimbo, detectarConflitos, estadoValido,
+  estadoVazio, fecharViagem, jsonCanonico, mesclar, mesclarComConflitos, migrar,
+  passagensAtivas, reverterNaoAutorizado, secoesAlteradas, seed,
   type Carga, type Estado, type Passagem,
 } from './domain';
 import {
@@ -336,5 +337,87 @@ describe('fotos de canhoto fora do JSON', () => {
     expect(r2.falhas).toBe(1);
     expect(r2.erro).toContain('Bucket not found');
     expect(fotosPendentes(s)).toHaveLength(1); // continua no JSON (fallback)
+  });
+});
+
+describe('convergência sem edição (eco do jsonb do Postgres)', () => {
+  // O jsonb não preserva a ordem das chaves: grava ordenando por tamanho da
+  // chave e depois lexicograficamente. Comparar o JSON puro fazia a cópia
+  // local parecer sempre diferente da do banco e o app reenviava o mesmo
+  // conteúdo para sempre (Salvando/Enviando/Sincronizado alternando).
+  const jsonbRoundTrip = (x: any): any => {
+    if (Array.isArray(x)) return x.map(jsonbRoundTrip);
+    if (x && typeof x === 'object') {
+      const out: any = {};
+      for (const k of Object.keys(x).sort((a, b) => a.length - b.length || (a < b ? -1 : 1))) {
+        out[k] = jsonbRoundTrip(x[k]);
+      }
+      return out;
+    }
+    return x;
+  };
+
+  const estadoReal = (): Estado => estadoValido({
+    versao: 3, viagemId: 'VG-ABC12', viagemNome: 'Viagem 1', saida: '2026-12-15T18:00',
+    etapa: 1, cenario: 'seca', reguaHoje: 15.9,
+    combustivel: { sentido: 'subindo', rpm: 1400, diesel: 7.2 },
+    cargas: [1, 2, 3, 4].map((i) => ({
+      id: `NG-AAAAA${i}`, recebedor: 'Cliente', nome: `Volume ${i}`, destino: 'Coari',
+      peso: 100, m3: 0.5, tipo: 'caixa', zona: null, status: 'porto',
+      atualizadoEm: 1_700_000_000_000, criadoEm: 1_700_000_000_000,
+    })),
+    passagens: [{ id: 'PS-1', nome: 'Passageiro', origem: 'Manaus', destino: 'Coari', tipo: 'rede', valor: 350, status: 'vendida', atualizadoEm: 1_700_000_000_000 }],
+    historico: [],
+    config: estadoVazio().config,
+    atualizadoEm: 1_700_000_100_000,
+  })!;
+
+  it('jsonCanonico ignora a ordem das chaves, mas não o conteúdo', () => {
+    expect(jsonCanonico({ b: 1, a: { d: 2, c: 3 } })).toBe(jsonCanonico({ a: { c: 3, d: 2 }, b: 1 }));
+    expect(jsonCanonico({ a: 1 })).not.toBe(jsonCanonico({ a: 2 }));
+    expect(jsonCanonico([1, 2])).not.toBe(jsonCanonico([2, 1])); // ordem de lista importa
+    expect(jsonCanonico({ a: undefined, b: 1 })).toBe(jsonCanonico({ b: 1 }));
+  });
+
+  it('sem edição, puxar→mesclar não gera envio (zero reenvios)', () => {
+    let local = estadoReal(); // ordem de chaves do app (localStorage)
+    let db = jsonbRoundTrip(clone(local)); // mesmo conteúdo, ordem do jsonb
+    let envios = 0;
+    for (let rodada = 0; rodada < 6; rodada++) {
+      const remoto = estadoValido(clone(db))!;
+      const merged = mesclar(local, remoto);
+      local = merged;
+      if (jsonCanonico(merged) === jsonCanonico(remoto)) break;
+      envios++;
+      db = jsonbRoundTrip(clone(merged)); // enviar() + eco em tempo real
+    }
+    expect(envios).toBe(0);
+  });
+
+  it('edição real ainda é detectada e converge após um envio', () => {
+    const base = estadoReal();
+    const editado = carimbarAlteracoes(base, {
+      ...base, cargas: base.cargas.map((c) => (c.id === 'NG-AAAAA1' ? { ...c, status: 'embarcado' as const, zona: 'proa-bb' } : c)),
+    }, 'AP-A', 1_700_000_200_000);
+    let local = editado;
+    let db = jsonbRoundTrip(clone(base));
+    let envios = 0;
+    for (let rodada = 0; rodada < 6; rodada++) {
+      const remoto = estadoValido(clone(db))!;
+      const merged = mesclar(local, remoto);
+      local = merged;
+      if (jsonCanonico(merged) === jsonCanonico(remoto)) break;
+      envios++;
+      db = jsonbRoundTrip(clone(merged));
+    }
+    expect(envios).toBe(1);
+    expect(local.cargas.find((c) => c.id === 'NG-AAAAA1')!.status).toBe('embarcado');
+  });
+
+  it('carimbarAlteracoes e secoesAlteradas ignoram só a ordem das chaves', () => {
+    const base = estadoReal();
+    const reordenado = estadoValido(jsonbRoundTrip(clone(base)))!;
+    expect(carimbarAlteracoes(base, reordenado, 'AP-A', 1_700_000_200_000)).toBe(base);
+    expect(secoesAlteradas(base, reordenado)).toEqual([]);
   });
 });

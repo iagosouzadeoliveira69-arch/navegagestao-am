@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   assinaturaConflito, avancarRelogio, carimbarAlteracoes, detectarConflitos, errosDoEstado,
-  estadoValido, estadoVazio, mesclarComConflitos, novoCodigo, reverterNaoAutorizado, seed,
+  estadoValido, estadoVazio, jsonCanonico, mesclarComConflitos, novoCodigo, reverterNaoAutorizado, seed,
   type ConflitoSync, type Estado,
 } from './domain';
 import {
@@ -77,7 +77,8 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
   const [avisosSync, setAvisosSync] = useState<string[]>([]);
   const [armazenamento, setArmazenamento] = useState<ResumoArmazenamento | null>(null);
   const [carregado, setCarregado] = useState(!online);
-  const ultimoRemoto = useRef<string>(''); // JSON da última versão igual à do banco
+  const ultimoRemoto = useRef<string>(''); // JSON canônico da última versão igual à do banco
+  const falhaEnvio = useRef<{ json: string; ate: number } | null>(null); // espera após erro, sem retry em loop
   const remotoInvalido = useRef(false); // banco com formato inválido: não sobrescrever sem restauração explícita
   const enviando = useRef(false);
   const enviandoFotos = useRef(false);
@@ -176,7 +177,7 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
           return;
         }
         remotoInvalido.current = false;
-        ultimoRemoto.current = JSON.stringify(remoto);
+        ultimoRemoto.current = jsonCanonico(remoto);
         if (modo === 'reverter-nao-autorizado') {
           // avisa com base na cópia atual; a reversão em si usa o estado
           // mais recente dentro do setS (sem perder bipagem simultânea).
@@ -185,7 +186,13 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
           // de novo pelo trigger que compara o JSON da configuração.
           const configBruta = (data.dados as Estado).config ?? remoto.config;
           avisarSync(reverterNaoAutorizado(SRef.current, remoto, configBruta).avisos);
-          setS((local) => (local.atualizadoEm === 0 ? remoto : reverterNaoAutorizado(local, remoto, configBruta).estado));
+          setS((local) => {
+            if (local.atualizadoEm === 0) return remoto;
+            const revertido = reverterNaoAutorizado(local, remoto, configBruta).estado;
+            // sem mudança de conteúdo, mantém o objeto atual: trocar por um
+            // objeto novo a cada eco disparava salvar/enviar sem necessidade
+            return jsonCanonico(revertido) === jsonCanonico(local) ? local : revertido;
+          });
         } else {
           // conflitos de viagem fechada/divergente não aparecem no estado
           // final: recolhe as mensagens da junção e avisa (deduplicado)
@@ -196,7 +203,7 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
             for (const c of r.conflitos) {
               if (c.tipo === 'viagem-fechada' || c.tipo === 'viagens-divergentes') mensagens.push(c.mensagem);
             }
-            return r.estado;
+            return jsonCanonico(r.estado) === jsonCanonico(local) ? local : r.estado;
           });
           queueMicrotask(() => avisarSync(mensagens));
         }
@@ -214,24 +221,35 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
     }
   }, [online, empresaId, nomeEmpresa, avisarSync]);
 
-  const enviar = useCallback(async () => {
+  const enviar = useCallback(async (forcar = false) => {
     if (!online || !supabase || !empresaId || enviando.current) return;
     if (remotoInvalido.current) { setStatus('erro'); return; }
     const atual = SRef.current;
     const erros = errosDoEstado(atual);
     if (erros.length) { setErro(`Estado local inválido, não enviado: ${erros[0]}`); setStatus('erro'); return; }
-    const json = JSON.stringify(atual);
-    if (json === ultimoRemoto.current) { setStatus('sincronizado'); return; }
+    // comparação canônica: o jsonb do banco reordena as chaves, e comparar
+    // o JSON puro fazia o app reenviar o mesmo conteúdo para sempre
+    const json = jsonCanonico(atual);
+    if (json === ultimoRemoto.current) { falhaEnvio.current = null; setStatus('sincronizado'); return; }
     if (!navigator.onLine) { setStatus('sem-sinal'); return; }
+    // o mesmo conteúdo já falhou há pouco: espera em vez de alternar
+    // Enviando/Erro a cada tentativa automática (edição nova libera na hora,
+    // porque o conteúdo muda; sincronizarAgora força)
+    if (!forcar && falhaEnvio.current?.json === json && Date.now() < falhaEnvio.current.ate) {
+      setStatus('erro');
+      return;
+    }
     enviando.current = true;
     setStatus('enviando');
     try {
       const { error } = await supabase.from('viagem_estado').upsert({ empresa_id: empresaId, dados: atual });
       if (error) throw error;
       ultimoRemoto.current = json;
+      falhaEnvio.current = null;
       setErro(null);
-      setStatus(JSON.stringify(SRef.current) === json ? 'sincronizado' : 'pendente');
+      setStatus(jsonCanonico(SRef.current) === json ? 'sincronizado' : 'pendente');
     } catch (e) {
+      falhaEnvio.current = { json, ate: Date.now() + 60_000 };
       const msg = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
       if (/configura|fechar a viagem|papel|permiss/i.test(msg)) {
         // o banco recusou uma alteração que este papel não pode fazer:
@@ -296,7 +314,7 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
       .channel(`viagem-${empresaId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'viagem_estado', filter: `empresa_id=eq.${empresaId}` }, () => { puxar(); })
       .subscribe();
-    const aoVoltar = () => { puxar().then(enviar).then(() => enviarFotos(true)); };
+    const aoVoltar = () => { puxar().then(() => enviar(true)).then(() => enviarFotos(true)); };
     const aoSair = () => setStatus('sem-sinal');
     const aoFocar = () => { if (document.visibilityState === 'visible') puxar(); };
     window.addEventListener('online', aoVoltar);
@@ -315,10 +333,18 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
   // envia 1 s depois da última mudança; fotos sobem logo depois
   useEffect(() => {
     if (!online || !carregado) return;
-    if (JSON.stringify(S) === ultimoRemoto.current) {
+    if (jsonCanonico(S) === ultimoRemoto.current) {
       setStatus('sincronizado');
       const tf = setTimeout(() => enviarFotos(), 1500);
       return () => clearTimeout(tf);
+    }
+    // mesmo conteúdo que já falhou: mantém o erro estável até a próxima
+    // tentativa agendada, sem alternar Salvando/Enviando/Erro
+    const falha = falhaEnvio.current;
+    if (falha && falha.json === jsonCanonico(S) && Date.now() < falha.ate) {
+      setStatus(navigator.onLine ? 'erro' : 'sem-sinal');
+      const t = setTimeout(enviar, falha.ate - Date.now());
+      return () => clearTimeout(t);
     }
     setStatus(navigator.onLine ? 'pendente' : 'sem-sinal');
     const t = setTimeout(enviar, 1000);
@@ -351,6 +377,6 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
   return {
     S, atualizar, substituir, status, erro, limparErro: () => setErro(null), carregado,
     conflitos, avisosSync, limparAvisosSync: () => setAvisosSync([]), armazenamento,
-    sincronizarAgora: () => puxar().then(enviar).then(() => enviarFotos(true)),
+    sincronizarAgora: () => puxar().then(() => enviar(true)).then(() => enviarFotos(true)),
   };
 }

@@ -280,6 +280,22 @@ export function novoCodigoUnico(prefixo: string, existentes: Iterable<string>, t
   throw new Error('Não foi possível gerar um código único. Tente de novo.');
 }
 
+/** JSON com as chaves ordenadas, para comparar conteúdo sem depender da
+    ordem das chaves. Essencial na sincronização: o Postgres `jsonb` NÃO
+    preserva a ordem das chaves ao gravar (reordena por tamanho/nome), então
+    comparar com JSON.stringify puro fazia a cópia local parecer sempre
+    diferente da do banco — o app enviava, recebia o eco em tempo real,
+    mesclava, via "diferença" de novo e reenviava sem parar, mesmo sem
+    nenhuma edição (indicador alternando Salvando/Enviando/Sincronizado). */
+export function jsonCanonico(valor: unknown): string {
+  if (valor === null || typeof valor !== 'object') return JSON.stringify(valor) ?? 'null';
+  if (Array.isArray(valor)) return `[${valor.map((v) => jsonCanonico(v)).join(',')}]`;
+  const entradas = Object.entries(valor as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entradas.map(([k, v]) => `${JSON.stringify(k)}:${jsonCanonico(v)}`).join(',')}}`;
+}
+
 /* ---------- Segurança por seção do estado (espelho da trigger no banco) ----------
    O estado da viagem é um documento JSON único; o banco (schema.sql /
    migracao-seguranca.sql) barra, por papel, a alteração de cada seção.
@@ -313,7 +329,7 @@ export function secoesAlteradas(a: Estado, b: Estado): string[] {
   const ra = a as unknown as Record<string, unknown>;
   const rb = b as unknown as Record<string, unknown>;
   const chaves = new Set([...Object.keys(ra), ...Object.keys(rb)]);
-  return [...chaves].filter((k) => JSON.stringify(ra[k]) !== JSON.stringify(rb[k]));
+  return [...chaves].filter((k) => jsonCanonico(ra[k]) !== jsonCanonico(rb[k]));
 }
 
 /* ---------- Configuração padrão e dados de exemplo ---------- */
@@ -864,9 +880,9 @@ export function maiorCarimbo(a: Carimbo | undefined, b: Carimbo | undefined): Ca
 }
 
 const semCarimbo = (x: unknown): string => {
-  if (!x || typeof x !== 'object') return JSON.stringify(x) ?? '';
+  if (!x || typeof x !== 'object') return jsonCanonico(x);
   const { atualizadoEm: _a, relogio: _r, ...resto } = x as Record<string, unknown>;
-  return JSON.stringify(resto);
+  return jsonCanonico(resto);
 };
 
 /** Carimba o que mudou entre dois estados (itens, configuração e grupos
@@ -912,13 +928,13 @@ export function carimbarAlteracoes(anterior: Estado, novo: Estado, aparelho: str
     mudou = true;
     carimbos[g] = tick();
   };
-  grupo('combustivel', JSON.stringify(anterior.combustivel) !== JSON.stringify(novo.combustivel));
+  grupo('combustivel', jsonCanonico(anterior.combustivel) !== jsonCanonico(novo.combustivel));
   grupo('etapa', anterior.etapa !== novo.etapa);
   grupo('cenario', anterior.cenario !== novo.cenario);
   grupo('regua', anterior.reguaHoje !== novo.reguaHoje);
   grupo('viagem', anterior.viagemId !== novo.viagemId
     || anterior.viagemNome !== novo.viagemNome || anterior.saida !== novo.saida);
-  if (JSON.stringify(anterior.historico) !== JSON.stringify(novo.historico)) mudou = true;
+  if (jsonCanonico(anterior.historico) !== jsonCanonico(novo.historico)) mudou = true;
 
   if (!mudou) return anterior;
   return {
@@ -1016,7 +1032,7 @@ function mesclarLista<T extends { id: string; atualizadoEm: number; relogio?: Ca
     const cmp = compararCarimbo(y.relogio, x.relogio, y.atualizadoEm, x.atualizadoEm);
     // empate exato de carimbo com conteúdo diferente: desempate determinístico
     // pelo conteúdo, para mesclar(a,b) e mesclar(b,a) darem o mesmo resultado
-    if (cmp > 0 || (cmp === 0 && JSON.stringify(y) > JSON.stringify(x))) m.set(y.id, y);
+    if (cmp > 0 || (cmp === 0 && jsonCanonico(y) > jsonCanonico(x))) m.set(y.id, y);
   }
   // mantém a ordem de chegada: itens de a primeiro, depois os novos de b
   const ordem = [...a.map((x) => x.id), ...b.map((y) => y.id).filter((id) => !a.some((x) => x.id === id))];
@@ -1042,7 +1058,7 @@ function vencedorEscalar<T>(local: Estado, remoto: Estado, grupo: GrupoEscalar, 
   const cmp = compararCarimbo(cr, cl, remoto.atualizadoEm, local.atualizadoEm);
   if (cmp > 0) return { estado: remoto, carimbo: cr };
   if (cmp < 0) return { estado: local, carimbo: cl };
-  return JSON.stringify(valor(remoto)) >= JSON.stringify(valor(local))
+  return jsonCanonico(valor(remoto)) >= jsonCanonico(valor(local))
     ? { estado: remoto, carimbo: cr } : { estado: local, carimbo: cl };
 }
 
@@ -1050,7 +1066,7 @@ function mesclarConfig(local: Estado, remoto: Estado): Config {
   const cmp = compararCarimbo(
     remoto.config.relogio, local.config.relogio, remoto.config.atualizadoEm, local.config.atualizadoEm,
   );
-  return cmp > 0 || (cmp === 0 && JSON.stringify(remoto.config) >= JSON.stringify(local.config))
+  return cmp > 0 || (cmp === 0 && jsonCanonico(remoto.config) >= jsonCanonico(local.config))
     ? remoto.config : local.config;
 }
 
