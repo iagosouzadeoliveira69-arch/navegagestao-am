@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { csvHistorico, csvManifestoCargas, csvPassageiros } from '../lib/arquivos';
+import { backupJSON, csvHistorico, csvManifestoCargas, csvPassageiros } from '../lib/arquivos';
+import { salvarSnapshotFechamento } from '../lib/snapshots';
 import {
   calcDRE, cargasAtivas, cenarioAtual, fecharViagem, fmtBRL, fmtNum, pesoRealT, podeVerFinanceiro, resumir,
   type Cenario,
@@ -70,6 +71,32 @@ export function Historico(p: ModProps) {
   }).filter((x) => x.n > 0);
   const naoEntregues = cargasAtivas(S).filter((c) => c.status === 'embarcado').length;
 
+  // Backup automático ANTES de fechar: snapshot completo neste aparelho
+  // (últimos 3 fechamentos; ver Configurações > Backup e dados). Se não
+  // couber, não fecha em silêncio: oferece baixar o backup e só fecha com
+  // o dono confirmando.
+  const fecharComSnapshot = () => {
+    const r = salvarSnapshotFechamento(p.empresaId, S);
+    if (!r.ok) {
+      const baixarEFechar = confirm(
+        'Não consegui guardar o backup automático neste aparelho (memória cheia?).\n\n'
+        + 'OK = baixar o backup completo agora e fechar mesmo assim.\n'
+        + 'Cancelar = não fechar, para você liberar espaço ou baixar o backup em Configurações.',
+      );
+      if (!baixarEFechar) return;
+      backupJSON(S);
+    }
+    p.atualizar((s) => fecharViagem(s));
+    setConfirmando(false);
+    p.avisar(
+      r.ok
+        ? `Viagem fechada. Backup automático guardado neste aparelho${r.snapshot.semFotos ? ' (sem as fotos dos canhotos, por falta de espaço)' : ''} — últimos ${r.total} fechamento(s) em Configurações > Backup e dados.`
+        : 'Viagem fechada e backup baixado. Guarde o arquivo em lugar seguro.',
+      'ok',
+    );
+    p.irPara('painel');
+  };
+
   return (
     <section className="module active">
       <Cabecalho titulo="Histórico e Fechamento de Viagem">
@@ -92,11 +119,11 @@ export function Historico(p: ModProps) {
             <div className="alert alert-warn" style={{ marginTop: 14, flexDirection: 'column' }}>
               <span><b>Confirmar fechamento?</b> O resultado vai para o histórico; passagens e volumes entregues saem da tela; volumes ainda no porto passam para a próxima viagem.
                 {naoEntregues > 0 && <> <b>Atenção: {naoEntregues} volume(s) ainda a bordo sem baixa.</b></>}
-                {' '}Recomendado: baixe o manifesto antes.</span>
+                {' '}Antes de fechar, um <b>backup automático</b> completo é guardado neste aparelho (últimos 3 fechamentos, em Configurações &gt; Backup e dados). Recomendado: baixe também o manifesto.</span>
               <div className="botoes">
                 <button className="btn btn-linha" onClick={() => csvManifestoCargas(S)}>⬇️ Manifesto</button>
                 <button className="btn btn-linha" onClick={() => csvPassageiros(S)}>⬇️ Passageiros</button>
-                <button className="btn btn-primario" onClick={() => { p.atualizar((s) => fecharViagem(s)); setConfirmando(false); p.avisar('Viagem fechada e guardada no histórico. Nova viagem aberta.', 'ok'); p.irPara('painel'); }}>✅ Fechar e abrir a próxima</button>
+                <button className="btn btn-primario" onClick={fecharComSnapshot}>✅ Fechar e abrir a próxima</button>
                 <button className="btn btn-linha" onClick={() => setConfirmando(false)}>Cancelar</button>
               </div>
             </div>

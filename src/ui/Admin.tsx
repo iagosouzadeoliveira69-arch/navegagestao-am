@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { backupJSON, lerBackup } from '../lib/arquivos';
+import { backupJSON, backupSnapshotJSON, lerBackup } from '../lib/arquivos';
+import { estadoParaRestaurar, listarSnapshots, removerSnapshot } from '../lib/snapshots';
 import {
   CORES, PAPEIS, PRODUTOS_PADRAO, STATUS_LABEL, cargasAtivas, catalogoProdutos, fmtBRL, fmtDataHora,
   fmtNum, previsoes, seed,
@@ -13,6 +14,7 @@ import { Cabecalho, CampoNum, agora, type ModProps } from './comum';
 export function Configuracoes(p: ModProps & { substituir: (s: Estado) => void }) {
   const { S } = p;
   const pode = p.pode('config');
+  const [snapshots, setSnapshots] = useState(() => listarSnapshots(p.empresaId));
   const c = S.config;
   const set = (fn: (c: Config) => Config) => pode && p.atualizar((s) => ({ ...s, config: { ...fn(s.config), atualizadoEm: agora() } }));
   const emUso = (nome: string) => S.cargas.some((x) => !x.removido && x.destino === nome) || S.passagens.some((x) => x.status !== 'cancelada' && (x.destino === nome || x.origem === nome));
@@ -242,7 +244,33 @@ export function Configuracoes(p: ModProps & { substituir: (s: Estado) => void })
             }}>↺ Carregar demonstração</button>
           )}
         </div>
-        <p className="hint">{p.online ? 'Os dados ficam no banco da empresa e também neste aparelho (funciona sem sinal).' : 'Modo demonstração: os dados ficam só neste aparelho. Baixe backups com frequência.'}</p>
+        <h4 style={{ margin: '16px 0 8px' }}>🕘 Backups automáticos de fechamento (neste aparelho)</h4>
+        {snapshots.length ? snapshots.map((snap) => (
+          <div className="linha-entre" key={snap.id} style={{ gap: 8, flexWrap: 'wrap', padding: '6px 0' }}>
+            <span><b>{snap.viagemNome}</b> · {fmtDataHora(snap.criadoEm)}
+              <span className="hint"> · {snap.estado.cargas.length} volumes · {snap.estado.passagens.length} passagens{snap.semFotos ? ' · sem fotos dos canhotos (faltou espaço)' : ''}</span>
+            </span>
+            <span className="botoes" style={{ margin: 0 }}>
+              <button className="mini" onClick={() => backupSnapshotJSON(snap)}>⬇️ Baixar</button>
+              {pode && (
+                <button className="mini" onClick={() => {
+                  if (confirm(`Reabrir "${snap.viagemNome}" a partir do backup de fechamento?\n\nA viagem atual é substituída pela do backup (o histórico das viagens já fechadas é mantido). Se a viagem atual tiver dados importantes, baixe o backup completo antes.`)) {
+                    p.substituir(estadoParaRestaurar(snap, S.historico));
+                    p.avisar(`"${snap.viagemNome}" reaberta a partir do backup de fechamento.`, 'ok');
+                  }
+                }}>↩️ Restaurar</button>
+              )}
+              {pode && (
+                <button className="mini" onClick={() => {
+                  if (confirm(`Apagar o backup automático de "${snap.viagemNome}" deste aparelho?`)) {
+                    setSnapshots(removerSnapshot(p.empresaId, snap.id));
+                  }
+                }}>🗑️ Apagar</button>
+              )}
+            </span>
+          </div>
+        )) : <p className="hint">Nenhum ainda. Ao fechar uma viagem, um backup completo é guardado aqui automaticamente (últimos 3 fechamentos, por até 180 dias).</p>}
+        <p className="hint">O backup automático fica só neste aparelho: baixe o arquivo para guardar fora do celular. {p.online ? 'Os dados ficam no banco da empresa e também neste aparelho (funciona sem sinal).' : 'Modo demonstração: os dados ficam só neste aparelho. Baixe backups com frequência.'}</p>
       </div>
     </section>
   );
