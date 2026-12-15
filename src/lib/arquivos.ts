@@ -1,4 +1,5 @@
 import { STATUS_LABEL, cargasAtivas, migrar, valorFreteCarga, type Estado, type ResumoViagem } from './domain';
+import type { SnapshotFechamento } from './snapshots';
 
 /* Exportações para Excel (CSV com ; e vírgula decimal, como o Excel em pt-BR
    abre direto) e backup completo em JSON. */
@@ -46,6 +47,14 @@ export function csvHistorico(h: ResumoViagem[]) {
 
 export function backupJSON(s: Estado) {
   baixar(`navegagestao-backup-${dataArquivo()}.json`, JSON.stringify(s), 'application/json');
+}
+
+/** Baixa o snapshot guardado antes do fechamento, no mesmo formato do backup
+    completo: dá para restaurar depois em Configurações > Restaurar backup. */
+export function backupSnapshotJSON(snapshot: SnapshotFechamento) {
+  const quando = new Date(snapshot.criadoEm).toISOString().slice(0, 10);
+  const viagem = snapshot.viagemNome.replace(/\s+/g, '-');
+  baixar(`navegagestao-snapshot-${viagem}-${quando}.json`, JSON.stringify(snapshot.estado), 'application/json');
 }
 
 export async function lerBackup(arquivo: File): Promise<Estado> {
