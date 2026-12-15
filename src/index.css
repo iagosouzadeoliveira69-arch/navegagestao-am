@@ -268,3 +268,43 @@ header button.online-pill,header button.offline-pill{font-family:inherit;cursor:
   .modal-fundo{position:static;background:none;padding:0}
   .modal{box-shadow:none}
 }
+
+/* --- Layout executivo para notebook/desktop --- */
+@media(min-width:1024px){
+  body{font-size:16px;background:linear-gradient(180deg,#eef3f8 0,#f4f7fa 320px)}
+  header{padding:16px 36px}
+  .logo-mark{width:52px;height:52px;font-size:28px;border-radius:14px}
+  .logo h1{font-size:23px}
+  .logo p{font-size:13px}
+  .layout{min-height:calc(100vh - 84px)}
+  nav{width:262px;padding:24px 16px;position:sticky;top:84px;height:calc(100vh - 84px);overflow-y:auto}
+  nav button{padding:13px 15px;font-size:15px;border-radius:12px}
+  nav button .ico{font-size:20px;width:28px}
+  main{max-width:1460px;padding:34px 42px 72px}
+  .mod-head{margin-bottom:24px}
+  .mod-head h2{font-size:31px}
+  .mod-head p{font-size:15.5px;max-width:980px}
+  .card{padding:26px;border-radius:18px;transition:box-shadow .18s,transform .18s}
+  .card:hover{box-shadow:0 8px 26px rgba(10,31,51,.11)}
+  .grid{gap:20px}
+  .grid-kpi{grid-template-columns:repeat(4,1fr)}
+  .kpi-value{font-size:38px}
+  .card-t{font-size:17.5px}
+  table{font-size:14.5px}
+  th{padding:10px 12px}
+  td{padding:12px}
+  tbody tr{transition:background .12s}
+  tbody tr:hover{background:#f6fafd}
+  .form-grid{gap:16px}
+  .stow-wrap{grid-template-columns:360px 1fr;gap:20px}
+  .zone{min-height:150px}
+  .big-number{font-size:48px}
+  .dre-row{font-size:15.5px;padding:11px 0}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#b9cddd;border-radius:99px;border:2px solid var(--ice)}
+  ::-webkit-scrollbar-track{background:transparent}
+}
+@media(min-width:1600px){
+  main{max-width:1560px}
+  nav{width:280px}
+}
