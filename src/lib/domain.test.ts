@@ -24,8 +24,8 @@ describe('estufagem', () => {
   });
   it('não sugere zona sem espaço nem que quebre a ordem LIFO', () => {
     const s = seed();
-    // 50 m³ não cabe em zona nenhuma (30 m³ cada)
-    expect(sugerirZona(s, { destino: 'Coari', m3: 50 })).toBeNull();
+    // 150 m³ não cabe em zona nenhuma (120 m³ cada)
+    expect(sugerirZona(s, { destino: 'Coari', m3: 150 })).toBeNull();
     // posicionar tudo nunca estoura zona nem cria violação
     let s2 = s;
     for (const c of cargasAtivas(s).filter((x) => !x.zona).sort((a, b) => b.m3 - a.m3)) {
@@ -83,19 +83,19 @@ describe('passagens por trecho', () => {
   it('conta passageiro só nos trechos que ele percorre', () => {
     const s = seed();
     const t = lotacaoTrechos(s);
-    expect(t[0].qtd).toBe(70);
-    expect(t[1].qtd).toBe(70 - 25);
-    expect(t[2].qtd).toBe(23);
+    expect(t[0].qtd).toBe(604);
+    expect(t[1].qtd).toBe(604 - 174);
+    expect(t[2].qtd).toBe(276);
   });
   it('bloqueia venda quando algum trecho lota', () => {
     const s = seed();
-    s.config.capPassageiros = 70;
+    s.config.capPassageiros = 604;
     expect(vagasEntre(s, 'Manaus', 'Tefé')).toBe(0);
-    expect(vagasEntre(s, 'Coari', 'Tabatinga')).toBe(25);
+    expect(vagasEntre(s, 'Coari', 'Tabatinga')).toBe(174);
   });
   it('preço proporcional ao trecho', () => {
     const s = seed();
-    expect(precoPassagem(s, 'Coari', 'Tefé', 'rede')).toBe(100);
+    expect(precoPassagem(s, 'Coari', 'Tefé', 'rede')).toBe(110);
   });
 });
 
