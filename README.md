@@ -58,6 +58,10 @@ próprios dados (RLS no Supabase).
 ## Publicação
 Cada alteração enviada à branch `main` roda os testes, gera o app e publica na
 branch `gh-pages`, que o GitHub Pages serve (workflow `.github/workflows/pages.yml`).
+Pull request roda só o CI (lint, testes e build, sem publicar). Um workflow
+agendado mantém o Supabase grátis acordado, fechar a viagem guarda um backup
+automático no aparelho e cada publicação deixa tag + artefato para rollback —
+detalhes em [`docs/OPERACAO.md`](docs/OPERACAO.md).
 
 ## Configuração única no Supabase (feita pelo dono da conta)
 1. **Supabase:** em *Authentication → Sign In / Providers → Email*, desligue
@@ -76,6 +80,7 @@ branch `gh-pages`, que o GitHub Pages serve (workflow `.github/workflows/pages.y
 npm install
 npm run dev     # servidor local
 npm test        # testes das regras de negócio (vitest)
+npm run lint    # oxlint
 npm run build   # gera dist/ (com service worker)
 ```
 Regras de negócio: `src/lib/domain.ts` (fonte única). Sincronização: `src/lib/store.ts`.

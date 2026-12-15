@@ -117,7 +117,7 @@ function Sistema({ empresaId, perfil, empresaNome, aoSair }: { empresaId: string
   const usuario = perfil?.nome ?? info.nome;
 
   const props: ModProps = {
-    S, atualizar, papel, usuario, online,
+    S, empresaId, atualizar, papel, usuario, online,
     pode: (m) => podeEditar(papel, m),
     avisar: (t, tipo = 'ok') => setToast({ t, tipo, id: Date.now() }),
     irPara: (m) => { setModulo(m); window.scrollTo({ top: 0, behavior: 'smooth' }); },

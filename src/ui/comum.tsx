@@ -5,6 +5,9 @@ import type { Estado, ModuloId, Papel } from '../lib/domain';
 
 export interface ModProps {
   S: Estado;
+  /** Empresa logada, ou null na demonstração. Isola dados locais por empresa
+      (ex.: snapshots de fechamento nunca misturam demo com dados reais). */
+  empresaId: string | null;
   atualizar: (fn: (s: Estado) => Estado) => void;
   papel: Papel;
   pode: (m: ModuloId) => boolean;
