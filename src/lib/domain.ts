@@ -12,12 +12,33 @@ export type ModuloId =
   | 'painel' | 'recebimento' | 'estufagem' | 'volumes' | 'passagens'
   | 'combustivel' | 'seca' | 'dre' | 'historico' | 'rastreio' | 'config' | 'equipe';
 
+/** Carimbo de relógio lógico híbrido (HLC): `t` é o maior instante já visto
+    por este aparelho (nunca anda para trás, mesmo se o relógio do aparelho
+    for ajustado), `c` é o contador de alterações dentro do mesmo `t` e
+    `aparelho` desempata de forma determinística entre aparelhos. Assim a
+    junção entre cópias não depende só da hora de cada aparelho.
+    Campos novos são opcionais: dados gravados antes deste lote não têm
+    carimbo e continuam valendo pelo `atualizadoEm` numérico. */
+export interface Carimbo {
+  t: number;
+  c: number;
+  aparelho: string;
+}
+
+/** Grupos de campos escalares com carimbo próprio na sincronização.
+    Antes, combustível/etapa/cenário/régua vinham inteiros da cópia mais
+    nova: o comandante mexendo no diesel apagava a etapa que outro aparelho
+    tinha marcado. Agora cada grupo vence pelo seu próprio carimbo. */
+export type GrupoEscalar = 'combustivel' | 'etapa' | 'cenario' | 'regua' | 'viagem';
+export type CarimbosEscalares = Partial<Record<GrupoEscalar, Carimbo>>;
+
 export interface Canhoto {
   recebidoPor: string;
   documento?: string;
   quando: number;
   assinatura?: string; // imagem (data URL) pequena
-  foto?: string; // imagem (data URL) comprimida
+  foto?: string; // imagem (data URL) comprimida — só até subir para o Storage
+  fotoRef?: string; // caminho da foto no Supabase Storage (bucket "canhotos")
   registradoPor?: string;
 }
 
@@ -42,6 +63,7 @@ export interface Carga {
   chaveNFe?: string; // chave de acesso de 44 dígitos (trava contra importação duplicada)
   criadoEm?: number;
   atualizadoEm: number;
+  relogio?: Carimbo; // relógio lógico da última alteração (ver Carimbo)
 }
 
 export type TipoPassagem = 'rede' | 'camarote';
@@ -56,6 +78,7 @@ export interface Passagem {
   status: 'vendida' | 'embarcado' | 'desembarcado' | 'cancelada';
   vendidoPor?: string;
   atualizadoEm: number;
+  relogio?: Carimbo;
 }
 
 export interface Destino {
@@ -72,6 +95,7 @@ export interface ParamCenario { nome: string; regua: number; limiteT: number; ta
 
 export interface Config {
   atualizadoEm: number;
+  relogio?: Carimbo;
   empresa: string;
   embarcacao: string;
   origem: string;
@@ -133,6 +157,8 @@ export interface Estado {
   historico: ResumoViagem[];
   config: Config;
   atualizadoEm: number;
+  carimbos?: CarimbosEscalares; // carimbo próprio de cada grupo escalar
+  relogio?: Carimbo; // maior carimbo já visto por esta cópia
 }
 
 /* ---------- Constantes de tela ---------- */
@@ -332,7 +358,22 @@ export function migrar(raw: any): Estado {
   if (!raw || typeof raw !== 'object') return seed();
   if (raw.versao === 3) {
     const base = estadoVazio(raw.config ? { ...configPadrao(), ...raw.config } : configPadrao());
-    return { ...base, ...raw, combustivel: { ...base.combustivel, ...(raw.combustivel ?? {}) } };
+    // campos aditivos do lote de sincronização (carimbos/relogio/fotoRef):
+    // cópias antigas não os têm e seguem válidas; valores tortos são ignorados
+    const carimboOk = (c: unknown): c is Carimbo =>
+      !!c && typeof c === 'object' && typeof (c as Carimbo).t === 'number' && typeof (c as Carimbo).c === 'number';
+    const carimbos: CarimbosEscalares = {};
+    if (raw.carimbos && typeof raw.carimbos === 'object') {
+      for (const g of ['combustivel', 'etapa', 'cenario', 'regua', 'viagem'] as GrupoEscalar[]) {
+        if (carimboOk(raw.carimbos[g])) carimbos[g] = raw.carimbos[g];
+      }
+    }
+    return {
+      ...base, ...raw,
+      combustivel: { ...base.combustivel, ...(raw.combustivel ?? {}) },
+      carimbos,
+      relogio: carimboOk(raw.relogio) ? raw.relogio : undefined,
+    };
   }
   // versão 2 (protótipo): config fixa, sem passagens
   const s = seed();
@@ -605,46 +646,376 @@ export function fecharViagem(s: Estado, agora = Date.now()): Estado {
 }
 
 /* ---------- Sincronização: junta duas cópias do mesmo estado ----------
-   Cada volume e passagem tem seu próprio carimbo de tempo; a versão mais
-   nova de cada item vence. Assim o conferente bipando e o bilheteiro
-   vendendo ao mesmo tempo não apagam o trabalho um do outro. */
-function mesclarLista<T extends { id: string; atualizadoEm: number }>(a: T[], b: T[]): T[] {
+   Cada volume, passagem, a configuração e cada grupo escalar (combustível,
+   etapa, cenário, régua, nome/saída da viagem) têm carimbo próprio de
+   relógio lógico híbrido; a versão mais nova de cada um vence. Assim o
+   conferente bipando, o bilheteiro vendendo e o comandante mexendo no
+   diesel ao mesmo tempo — mesmo sem sinal — não apagam o trabalho um do
+   outro. Dados antigos, sem carimbo, valem pelo `atualizadoEm` numérico.
+
+   O que a junção NÃO faz em silêncio: se o resultado estoura a lotação de
+   um trecho (venda offline nos dois aparelhos) ou a capacidade de uma zona
+   da estufagem, isso volta como conflito visível (detectarConflitos) para
+   a equipe resolver — nenhuma passagem é cancelada e nenhuma carga é
+   movida automaticamente. */
+
+/** Compara dois carimbos. Sem carimbo (dado antigo), usa o `atualizadoEm`
+    numérico como instante, contador 0 e aparelho vazio. */
+export function compararCarimbo(
+  a: Carimbo | undefined, b: Carimbo | undefined, tA = 0, tB = 0,
+): number {
+  const x = a ?? { t: tA, c: 0, aparelho: '' };
+  const y = b ?? { t: tB, c: 0, aparelho: '' };
+  if (x.t !== y.t) return x.t - y.t;
+  if (x.c !== y.c) return x.c - y.c;
+  return x.aparelho < y.aparelho ? -1 : x.aparelho > y.aparelho ? 1 : 0;
+}
+
+/** Avança o relógio lógico para uma nova alteração neste aparelho.
+    Se a hora do aparelho andou para trás, `t` fica onde estava e só o
+    contador sobe: o carimbo novo continua maior que todos os anteriores. */
+export function avancarRelogio(anterior: Carimbo | undefined, aparelho: string, agoraMs = Date.now()): Carimbo {
+  if (!anterior || agoraMs > anterior.t) return { t: agoraMs, c: 0, aparelho };
+  return { t: anterior.t, c: anterior.c + 1, aparelho };
+}
+
+export function maiorCarimbo(a: Carimbo | undefined, b: Carimbo | undefined): Carimbo | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return compararCarimbo(a, b) >= 0 ? a : b;
+}
+
+const semCarimbo = (x: unknown): string => {
+  if (!x || typeof x !== 'object') return JSON.stringify(x) ?? '';
+  const { atualizadoEm: _a, relogio: _r, ...resto } = x as Record<string, unknown>;
+  return JSON.stringify(resto);
+};
+
+/** Carimba o que mudou entre dois estados (itens, configuração e grupos
+    escalares), com um tick do relógio lógico por alteração. É o ponto
+    único de carimbo: as telas continuam chamando `atualizar` como antes.
+    Sem mudança de conteúdo, devolve o estado anterior (sem churn de sync). */
+export function carimbarAlteracoes(anterior: Estado, novo: Estado, aparelho: string, agoraMs = Date.now()): Estado {
+  let relogio = maiorCarimbo(anterior.relogio, novo.relogio);
+  const tick = (): Carimbo => {
+    relogio = avancarRelogio(relogio, aparelho, agoraMs);
+    return relogio;
+  };
+  let mudou = false;
+
+  const carimbarLista = <T extends { id: string; atualizadoEm: number; relogio?: Carimbo }>(antes: T[], depois: T[]): T[] => {
+    const mapa = new Map(antes.map((x) => [x.id, x]));
+    if (antes.length !== depois.length) mudou = true;
+    return depois.map((item) => {
+      const velho = mapa.get(item.id);
+      if (velho === item) return item;
+      if (velho && semCarimbo(velho) === semCarimbo(item)) return velho;
+      mudou = true;
+      const c = tick();
+      return { ...item, atualizadoEm: Math.max(item.atualizadoEm || 0, c.t), relogio: c };
+    });
+  };
+
+  const cargas = carimbarLista(anterior.cargas, novo.cargas);
+  const passagens = carimbarLista(anterior.passagens, novo.passagens);
+
+  let config = novo.config;
+  if (semCarimbo(anterior.config) !== semCarimbo(novo.config)) {
+    mudou = true;
+    const c = tick();
+    config = { ...novo.config, atualizadoEm: Math.max(novo.config.atualizadoEm || 0, c.t), relogio: c };
+  } else if (anterior.config !== novo.config) {
+    config = anterior.config;
+  }
+
+  const carimbos: CarimbosEscalares = { ...anterior.carimbos };
+  const grupo = (g: GrupoEscalar, mudouGrupo: boolean) => {
+    if (!mudouGrupo) return;
+    mudou = true;
+    carimbos[g] = tick();
+  };
+  grupo('combustivel', JSON.stringify(anterior.combustivel) !== JSON.stringify(novo.combustivel));
+  grupo('etapa', anterior.etapa !== novo.etapa);
+  grupo('cenario', anterior.cenario !== novo.cenario);
+  grupo('regua', anterior.reguaHoje !== novo.reguaHoje);
+  grupo('viagem', anterior.viagemId !== novo.viagemId
+    || anterior.viagemNome !== novo.viagemNome || anterior.saida !== novo.saida);
+  if (JSON.stringify(anterior.historico) !== JSON.stringify(novo.historico)) mudou = true;
+
+  if (!mudou) return anterior;
+  return {
+    ...novo,
+    cargas,
+    passagens,
+    config,
+    carimbos,
+    relogio,
+    atualizadoEm: Math.max(anterior.atualizadoEm, novo.atualizadoEm || 0, relogio?.t ?? 0),
+  };
+}
+
+/* ---------- Conflitos visíveis da sincronização ---------- */
+export type ConflitoSync =
+  | {
+    tipo: 'lotacao'; de: string; para: string; qtd: number; cap: number; excesso: number;
+    excedentes: { id: string; nome: string }[]; mensagem: string;
+  }
+  | {
+    tipo: 'zona'; zona: string; nomeZona: string; m3: number; capM3: number; excessoM3: number;
+    excedentes: { id: string; nome: string; m3: number }[]; mensagem: string;
+  }
+  | {
+    tipo: 'viagem-fechada' | 'viagens-divergentes';
+    itensNaoLevados: string[]; mensagem: string;
+  };
+
+/** Assinatura estável do conflito, para avisar uma vez e não a cada sync. */
+export function assinaturaConflito(c: ConflitoSync): string {
+  if (c.tipo === 'lotacao') return `lotacao:${c.de}>${c.para}:${c.excesso}:${c.excedentes.map((e) => e.id).join(',')}`;
+  if (c.tipo === 'zona') return `zona:${c.zona}:${c.excessoM3.toFixed(2)}:${c.excedentes.map((e) => e.id).join(',')}`;
+  return `${c.tipo}:${c.itensNaoLevados.join(',')}`;
+}
+
+const porCarimbo = <T extends { id: string; atualizadoEm: number; relogio?: Carimbo }>(a: T, b: T) =>
+  compararCarimbo(a.relogio, b.relogio, a.atualizadoEm, b.atualizadoEm) || (a.id < b.id ? -1 : 1);
+
+/** Estouros que a junção de cópias offline pode criar: venda acima da
+    lotação por trecho e zona da estufagem acima da capacidade. Os
+    "excedentes" são os itens mais recentes (últimas vendas / últimas
+    cargas postas na zona) — candidatos naturais a resolver primeiro. */
+export function detectarConflitos(s: Estado): ConflitoSync[] {
+  const conflitos: ConflitoSync[] = [];
+  const ps = paradas(s);
+  for (let i = 0; i < ps.length - 1; i++) {
+    const aBordo = passagensAtivas(s)
+      .filter((p) => ps.indexOf(p.origem) <= i && ps.indexOf(p.destino) > i)
+      .sort(porCarimbo);
+    const cap = s.config.capPassageiros;
+    if (aBordo.length > cap) {
+      const excedentes = aBordo.slice(cap).map((p) => ({ id: p.id, nome: p.nome }));
+      conflitos.push({
+        tipo: 'lotacao', de: ps[i], para: ps[i + 1], qtd: aBordo.length, cap,
+        excesso: aBordo.length - cap, excedentes,
+        mensagem: `⚠️ Lotação estourada no trecho ${ps[i]} → ${ps[i + 1]}: ${aBordo.length} passageiros para ${cap} lugares `
+          + `(${aBordo.length - cap} a mais — vendas offline em mais de um aparelho). `
+          + `Últimas vendas: ${excedentes.map((e) => `${e.nome} (${e.id})`).join(', ')}. `
+          + 'Nenhuma passagem foi cancelada automaticamente: resolva na tela Passagens.',
+      });
+    }
+  }
+  const capZ = capZonaM3(s);
+  for (const z of ZONAS) {
+    const naZona = embarcadas(s).filter((c) => c.zona === z.id).sort(porCarimbo);
+    const m3 = naZona.reduce((a, c) => a + c.m3, 0);
+    if (m3 > capZ + 1e-9) {
+      let acumulado = 0;
+      const excedentes: { id: string; nome: string; m3: number }[] = [];
+      for (const c of naZona) {
+        acumulado += c.m3;
+        if (acumulado > capZ + 1e-9) excedentes.push({ id: c.id, nome: c.nome, m3: c.m3 });
+      }
+      const nomeZona = `${z.nome} (${z.lado})`;
+      conflitos.push({
+        tipo: 'zona', zona: z.id, nomeZona,
+        m3: Math.round(m3 * 100) / 100, capM3: Math.round(capZ * 100) / 100,
+        excessoM3: Math.round((m3 - capZ) * 100) / 100, excedentes,
+        mensagem: `⚠️ Zona ${nomeZona} acima da capacidade: ${fmtNum(m3, 1)} m³ para ${fmtNum(capZ, 1)} m³ `
+          + `(${fmtNum(m3 - capZ, 1)} m³ a mais — estufagem offline em mais de um aparelho). `
+          + `Últimas cargas postas ali: ${excedentes.map((e) => `${e.nome} (${e.id})`).join(', ')}. `
+          + 'Nenhuma carga foi movida automaticamente: remaneje na tela Estufagem.',
+      });
+    }
+  }
+  return conflitos;
+}
+
+function mesclarLista<T extends { id: string; atualizadoEm: number; relogio?: Carimbo }>(a: T[], b: T[]): T[] {
   const m = new Map<string, T>();
   for (const x of a) m.set(x.id, x);
   for (const y of b) {
     const x = m.get(y.id);
-    if (!x || y.atualizadoEm > x.atualizadoEm) m.set(y.id, y);
+    if (!x) { m.set(y.id, y); continue; }
+    const cmp = compararCarimbo(y.relogio, x.relogio, y.atualizadoEm, x.atualizadoEm);
+    // empate exato de carimbo com conteúdo diferente: desempate determinístico
+    // pelo conteúdo, para mesclar(a,b) e mesclar(b,a) darem o mesmo resultado
+    if (cmp > 0 || (cmp === 0 && JSON.stringify(y) > JSON.stringify(x))) m.set(y.id, y);
   }
   // mantém a ordem de chegada: itens de a primeiro, depois os novos de b
   const ordem = [...a.map((x) => x.id), ...b.map((y) => y.id).filter((id) => !a.some((x) => x.id === id))];
   return ordem.map((id) => m.get(id)!);
 }
 
-export function mesclar(local: Estado, remoto: Estado): Estado {
-  if (local.viagemId !== remoto.viagemId) {
-    // uma das cópias fechou a viagem: vence quem já tem a outra no histórico
-    if (remoto.historico.some((h) => h.id === local.viagemId)) return mesclarHistorico(remoto, local);
-    if (local.historico.some((h) => h.id === remoto.viagemId)) return mesclarHistorico(local, remoto);
-    return remoto.atualizadoEm >= local.atualizadoEm ? remoto : local;
-  }
-  const base = remoto.atualizadoEm >= local.atualizadoEm ? remoto : local;
-  const config = (remoto.config.atualizadoEm ?? 0) >= (local.config.atualizadoEm ?? 0) ? remoto.config : local.config;
-  return {
-    ...base,
-    config,
-    cargas: mesclarLista(local.cargas, remoto.cargas),
-    passagens: mesclarLista(local.passagens, remoto.passagens),
-    historico: mesclarHist(local.historico, remoto.historico),
-    atualizadoEm: Math.max(local.atualizadoEm, remoto.atualizadoEm),
-  };
-}
 function mesclarHist(a: ResumoViagem[], b: ResumoViagem[]) {
   const m = new Map<string, ResumoViagem>();
   for (const h of [...a, ...b]) m.set(h.id, h);
   return [...m.values()].sort((x, y) => y.fechadaEm - x.fechadaEm);
 }
-function mesclarHistorico(vencedor: Estado, outro: Estado): Estado {
-  return { ...vencedor, historico: mesclarHist(vencedor.historico, outro.historico) };
+
+/** Vencedor de um grupo escalar pelo carimbo próprio (fallback: atualizadoEm
+    da cópia, para dados antigos). Empate: desempate pelo conteúdo. */
+function vencedorEscalar<T>(local: Estado, remoto: Estado, grupo: GrupoEscalar, valor: (s: Estado) => T): { estado: Estado; carimbo?: Carimbo } {
+  const cl = local.carimbos?.[grupo];
+  const cr = remoto.carimbos?.[grupo];
+  // só um lado carimbou o grupo: esse lado mexeu nele depois do lote de
+  // sincronização; o outro é cópia antiga/sem alteração do grupo e o
+  // atualizadoEm geral dela não pode apagar a alteração carimbada
+  if (cl && !cr) return { estado: local, carimbo: cl };
+  if (cr && !cl) return { estado: remoto, carimbo: cr };
+  const cmp = compararCarimbo(cr, cl, remoto.atualizadoEm, local.atualizadoEm);
+  if (cmp > 0) return { estado: remoto, carimbo: cr };
+  if (cmp < 0) return { estado: local, carimbo: cl };
+  return JSON.stringify(valor(remoto)) >= JSON.stringify(valor(local))
+    ? { estado: remoto, carimbo: cr } : { estado: local, carimbo: cl };
+}
+
+function mesclarConfig(local: Estado, remoto: Estado): Config {
+  const cmp = compararCarimbo(
+    remoto.config.relogio, local.config.relogio, remoto.config.atualizadoEm, local.config.atualizadoEm,
+  );
+  return cmp > 0 || (cmp === 0 && JSON.stringify(remoto.config) >= JSON.stringify(local.config))
+    ? remoto.config : local.config;
+}
+
+function mesclarMesmaViagem(local: Estado, remoto: Estado): Estado {
+  const config = mesclarConfig(local, remoto);
+  const combustivel = vencedorEscalar(local, remoto, 'combustivel', (s) => s.combustivel);
+  const etapa = vencedorEscalar(local, remoto, 'etapa', (s) => s.etapa);
+  const cenario = vencedorEscalar(local, remoto, 'cenario', (s) => s.cenario);
+  const regua = vencedorEscalar(local, remoto, 'regua', (s) => s.reguaHoje);
+  const viagem = vencedorEscalar(local, remoto, 'viagem', (s) => [s.viagemNome, s.saida]);
+  const carimbos: CarimbosEscalares = {};
+  for (const [g, v] of [['combustivel', combustivel], ['etapa', etapa], ['cenario', cenario], ['regua', regua], ['viagem', viagem]] as const) {
+    if (v.carimbo) carimbos[g] = v.carimbo;
+  }
+  const base = remoto.atualizadoEm >= local.atualizadoEm ? remoto : local;
+  return {
+    ...base,
+    viagemNome: viagem.estado.viagemNome,
+    saida: viagem.estado.saida,
+    etapa: etapa.estado.etapa,
+    cenario: cenario.estado.cenario,
+    reguaHoje: regua.estado.reguaHoje,
+    combustivel: combustivel.estado.combustivel,
+    config,
+    cargas: mesclarLista(local.cargas, remoto.cargas),
+    passagens: mesclarLista(local.passagens, remoto.passagens),
+    historico: mesclarHist(local.historico, remoto.historico),
+    carimbos,
+    relogio: maiorCarimbo(local.relogio, remoto.relogio),
+    atualizadoEm: Math.max(local.atualizadoEm, remoto.atualizadoEm),
+  };
+}
+
+export interface ResultadoMescla { estado: Estado; conflitos: ConflitoSync[] }
+
+export function mesclarComConflitos(local: Estado, remoto: Estado): ResultadoMescla {
+  if (local.viagemId === remoto.viagemId) {
+    const estado = mesclarMesmaViagem(local, remoto);
+    return { estado, conflitos: detectarConflitos(estado) };
+  }
+  // uma das cópias fechou a viagem: vence quem já tem a outra no histórico
+  const fechou = (vencedor: Estado, outro: Estado): ResultadoMescla | null => {
+    const resumo = vencedor.historico.find((h) => h.id === outro.viagemId);
+    if (!resumo) return null;
+    // trabalho offline feito DEPOIS do fechamento (carimbo posterior ao
+    // fechamento) não some em silêncio: carga que ficou no porto entra na
+    // viagem nova (mesma regra do fecharViagem); o resto é avisado.
+    const depois = (x: { atualizadoEm: number; relogio?: Carimbo }) =>
+      (x.relogio?.t ?? x.atualizadoEm) > resumo.fechadaEm;
+    const portoOffline = outro.cargas.filter((c) => !c.removido && c.status === 'porto' && depois(c));
+    const naoLevadas = outro.cargas.filter((c) => !c.removido && c.status !== 'porto' && depois(c));
+    const passagensOffline = outro.passagens.filter((p) => p.status !== 'cancelada' && depois(p));
+    const estado: Estado = {
+      ...vencedor,
+      config: mesclarConfig(vencedor, outro),
+      cargas: mesclarLista(vencedor.cargas, portoOffline),
+      historico: mesclarHist(vencedor.historico, outro.historico),
+      relogio: maiorCarimbo(local.relogio, remoto.relogio),
+      atualizadoEm: Math.max(local.atualizadoEm, remoto.atualizadoEm),
+    };
+    const conflitos = detectarConflitos(estado);
+    const itensNaoLevados = [
+      ...naoLevadas.map((c) => `${c.id} (${c.nome}, ${c.status})`),
+      ...passagensOffline.map((p) => `${p.id} (passagem de ${p.nome})`),
+    ];
+    if (portoOffline.length || itensNaoLevados.length) {
+      conflitos.push({
+        tipo: 'viagem-fechada',
+        itensNaoLevados,
+        mensagem: `⚠️ A viagem ${resumo.nome} foi fechada em outro aparelho enquanto este trabalhava offline. `
+          + (portoOffline.length ? `${portoOffline.length} carga(s) que ficaram no porto foram trazidas para a viagem atual. ` : '')
+          + (itensNaoLevados.length
+            ? `Estes itens foram alterados depois do fechamento e NÃO entraram na viagem atual — confira e relance se preciso: ${itensNaoLevados.join(', ')}.`
+            : 'Nada foi perdido.'),
+      });
+    }
+    return { estado, conflitos };
+  };
+  const r = fechou(remoto, local) ?? fechou(local, remoto);
+  if (r) return r;
+  // viagens diferentes sem fechamento conhecido: vence a cópia mais nova,
+  // mas o trabalho da outra é avisado em vez de sumir em silêncio
+  const vencedor = remoto.atualizadoEm >= local.atualizadoEm ? remoto : local;
+  const outro = vencedor === remoto ? local : remoto;
+  const itensNaoLevados = [
+    ...cargasAtivas(outro).map((c) => `${c.id} (${c.nome})`),
+    ...passagensAtivas(outro).map((p) => `${p.id} (passagem de ${p.nome})`),
+  ];
+  return {
+    estado: { ...vencedor, historico: mesclarHist(local.historico, remoto.historico) },
+    conflitos: [
+      ...detectarConflitos(vencedor),
+      ...(itensNaoLevados.length ? [{
+        tipo: 'viagens-divergentes' as const,
+        itensNaoLevados,
+        mensagem: `⚠️ Este aparelho e o banco estavam em viagens diferentes (${outro.viagemNome} × ${vencedor.viagemNome}). `
+          + `Valeu a cópia mais nova (${vencedor.viagemNome}); os itens da outra não foram misturados: ${itensNaoLevados.join(', ')}.`,
+      }] : []),
+    ],
+  };
+}
+
+export function mesclar(local: Estado, remoto: Estado): Estado {
+  return mesclarComConflitos(local, remoto).estado;
+}
+
+/** O banco recusou o envio porque este papel não pode mudar configuração
+    nem fechar viagem. Em vez de descartar a cópia local inteira (o
+    comportamento antigo, que apagava bipagens e vendas offline), reverte
+    SÓ o que não era permitido e mantém o restante do trabalho, mesclado
+    com a versão do banco. */
+export function reverterNaoAutorizado(
+  local: Estado, remoto: Estado,
+  // config exatamente como está gravada no banco: o trigger compara o JSON
+  // da config, e a versão migrada (com padrões preenchidos) poderia diferir
+  // da gravada e ser recusada de novo no reenvio, em loop
+  configRemota: Config = remoto.config,
+): { estado: Estado; avisos: string[] } {
+  const avisos: string[] = [];
+  const configMudou = semCarimbo(local.config) !== semCarimbo(remoto.config);
+  if (local.viagemId !== remoto.viagemId && local.historico.some((h) => h.id === remoto.viagemId)) {
+    // tentou fechar a viagem sem poder: a viagem do banco continua aberta,
+    // mas cargas e passagens trabalhadas offline entram nela
+    const estado: Estado = {
+      ...remoto,
+      config: configRemota,
+      cargas: mesclarLista(remoto.cargas, local.cargas.filter((c) => !c.removido)),
+      passagens: mesclarLista(remoto.passagens, local.passagens),
+      historico: remoto.historico,
+      relogio: maiorCarimbo(local.relogio, remoto.relogio),
+      atualizadoEm: Math.max(local.atualizadoEm, remoto.atualizadoEm),
+    };
+    avisos.push('⚠️ Só o dono pode fechar a viagem: o fechamento feito neste aparelho foi desfeito e a viagem continua aberta. '
+      + 'As cargas e passagens trabalhadas offline foram mantidas.');
+    if (configMudou) avisos.push('⚠️ Só o dono pode alterar as configurações: as alterações de configuração deste aparelho foram descartadas; o restante do trabalho foi mantido.');
+    return { estado, avisos };
+  }
+  const estado = { ...mesclar(local, remoto), config: configRemota };
+  if (configMudou) {
+    avisos.push('⚠️ Só o dono pode alterar as configurações: as alterações de configuração feitas offline neste aparelho foram descartadas. '
+      + 'O restante do trabalho offline (cargas, passagens e demais registros) foi mantido e sincronizado.');
+  }
+  return { estado, avisos };
 }
 
 /* ---------- Formatação ---------- */

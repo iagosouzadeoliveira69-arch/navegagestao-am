@@ -99,7 +99,10 @@ export default function App() {
 
 function Sistema({ empresaId, perfil, empresaNome, aoSair }: { empresaId: string | null; perfil: Perfil | null; empresaNome: string | null; aoSair: () => void }) {
   const online = empresaId !== null;
-  const { S, atualizar, substituir, status, erro, limparErro, carregado, sincronizarAgora } = useEstado(empresaId, empresaNome);
+  const {
+    S, atualizar, substituir, status, erro, limparErro, carregado, sincronizarAgora,
+    conflitos, avisosSync, limparAvisosSync,
+  } = useEstado(empresaId, empresaNome);
   const [papelDemo, setPapelDemo] = useState<Papel>(() => (ler('navegagestao-demo-papel') as Papel) || 'dono');
   const papel: Papel = perfil?.papel ?? papelDemo;
   const [modulo, setModulo] = useState<ModuloId>(rastreioUrl ? 'rastreio' : 'painel');
@@ -181,6 +184,18 @@ function Sistema({ empresaId, perfil, empresaNome, aoSair }: { empresaId: string
           </div>
         </nav>
         <main>
+          {/* conflitos da sincronização offline: ficam visíveis até a equipe resolver */}
+          {conflitos.length > 0 && (
+            <div className="pilha-alertas" role="alert">
+              {conflitos.map((c) => <div key={c.mensagem} className="alert alert-bad">{c.mensagem}</div>)}
+            </div>
+          )}
+          {avisosSync.length > 0 && (
+            <div className="pilha-alertas" role="alert">
+              {avisosSync.map((a) => <div key={a} className="alert alert-warn">{a}</div>)}
+              <button className="btn btn-linha" onClick={limparAvisosSync}>Entendi, fechar avisos</button>
+            </div>
+          )}
           {online && !carregado ? <div className="card">Carregando a viagem da empresa...</div> : telas[ativo]}
         </main>
       </div>
