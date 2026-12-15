@@ -37,6 +37,8 @@ export interface Carga {
   statusAntes?: StatusVolume;
   canhoto?: Canhoto;
   removido?: boolean;
+  quantidade?: number; // lote: nº de unidades (ex.: 400 sacas) — 1 etiqueta para o lote
+  notaFiscal?: string; // chave/número da NF do lote
   criadoEm?: number;
   atualizadoEm: number;
 }
@@ -647,3 +649,20 @@ export const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currenc
 export const fmtNum = (v: number, d = 0) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
 export const fmtDataHora = (d: Date | number) =>
   new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+/* Catálogo de produtos padrão para recebimento em lote (material de construção
+   e afins): peso e cubagem típicos por unidade. No lote, informa-se só a
+   quantidade e o sistema calcula peso, cubagem e frete — sem bipar unidade
+   por unidade. Valores de referência, ajustáveis na prática de cada rota. */
+export interface ProdutoPadrao { id: string; nome: string; unidade: string; pesoKg: number; m3: number; tipo: TipoCarga }
+export const PRODUTOS_PADRAO: ProdutoPadrao[] = [
+  { id: 'cimento50', nome: 'Saca de cimento 50 kg', unidade: 'sacas', pesoKg: 50, m3: 0.035, tipo: 'pesada' },
+  { id: 'cimento25', nome: 'Saca de cimento 25 kg', unidade: 'sacas', pesoKg: 25, m3: 0.018, tipo: 'pesada' },
+  { id: 'tijolo', nome: 'Tijolo cerâmico (milheiro)', unidade: 'milheiros', pesoKg: 1800, m3: 1.1, tipo: 'pesada' },
+  { id: 'telha', nome: 'Telha de fibrocimento', unidade: 'telhas', pesoKg: 18, m3: 0.06, tipo: 'frágil' },
+  { id: 'madeira', nome: 'Madeira serrada (m³)', unidade: 'm³', pesoKg: 700, m3: 1, tipo: 'pesada' },
+  { id: 'arroz50', nome: 'Fardo de arroz 50 kg', unidade: 'fardos', pesoKg: 50, m3: 0.07, tipo: 'fardo' },
+  { id: 'acucar50', nome: 'Saca de açúcar 50 kg', unidade: 'sacas', pesoKg: 50, m3: 0.06, tipo: 'fardo' },
+  { id: 'gas13', nome: 'Botijão de gás 13 kg', unidade: 'botijões', pesoKg: 28, m3: 0.09, tipo: 'pesada' },
+  { id: 'outro', nome: 'Outro produto (peso/cubagem por unidade)', unidade: 'unidades', pesoKg: 0, m3: 0, tipo: 'caixa' },
+];

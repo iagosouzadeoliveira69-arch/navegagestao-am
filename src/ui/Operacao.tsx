@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  ETAPAS, LIMITE_DESEQUILIBRIO, STATUS_LABEL, ZONAS,
+  ETAPAS, LIMITE_DESEQUILIBRIO, PRODUTOS_PADRAO, STATUS_LABEL, ZONAS,
   avaliarEstufagem, calcDRE, capZonaM3, cargasAtivas, cenarioAtual, consumoLh, consumoReal, corDestino,
   cubagemTotal, destino, embarcadas, fmtBRL, fmtDataHora, fmtNum, horasViagem, lotacaoTrechos, nomesDestinos,
   novoCodigo, pesoRealT, previsoes, sugerirZona, valorFreteCarga,
@@ -72,7 +72,8 @@ export function Etiqueta({ S, c }: { S: Estado; c: Carga }) {
         <b style={{ fontSize: 20 }}>{c.destino.toUpperCase()}</b>
         <span className="dest" style={{ background: corDestino(S, c.destino) }}>{c.tipo}</span>
       </div>
-      <div style={{ fontSize: 15, marginTop: 4 }}>{c.nome}</div>
+      <div style={{ fontSize: 15, marginTop: 4 }}>{c.quantidade && c.quantidade > 1 ? <b>{fmtNum(c.quantidade)}× </b> : null}{c.nome}</div>
+      {c.notaFiscal && <div className="kpi-sub">NF: {c.notaFiscal}</div>}
       <div className="kpi-sub">Para: <b>{c.recebedor}</b>{c.telefone ? ` · ${c.telefone}` : ''}</div>
       {c.remetente && <div className="kpi-sub">De: {c.remetente}</div>}
       <div className="kpi-sub">{fmtNum(c.peso)} kg · {fmtNum(c.m3, 2)} m³ · Frete <b>{fmtBRL(valorFreteCarga(S, c))}</b></div>
@@ -198,6 +199,40 @@ export function Recebimento(p: ModProps) {
   const [aviso, setAviso] = useState<{ t: string; tipo: 'ok' | 'bad' | 'warn' } | null>(null);
   const [camera, setCamera] = useState(false);
   const [entregando, setEntregando] = useState<Carga | null>(null);
+  const [modo, setModo] = useState<'volume' | 'lote'>('volume');
+  const [lote, setLote] = useState({ produto: PRODUTOS_PADRAO[0].id, quantidade: null as number | null, notaFiscal: '', pesoUn: null as number | null, m3Un: null as number | null });
+  const prod = PRODUTOS_PADRAO.find((x) => x.id === lote.produto) ?? PRODUTOS_PADRAO[0];
+  const qtdLote = lote.quantidade ?? 0;
+  const pesoLote = qtdLote * (prod.id === 'outro' ? (lote.pesoUn ?? 0) : prod.pesoKg);
+  const m3Lote = qtdLote * (prod.id === 'outro' ? (lote.m3Un ?? 0) : prod.m3);
+  const previaLote = valorFreteCarga(S, { peso: pesoLote, m3: m3Lote, destino: form.destino });
+
+  function registrarLote() {
+    if (!pode) return;
+    if (!(qtdLote > 0)) { setAviso({ t: 'Informe a quantidade do lote (ex.: 400 sacas).', tipo: 'bad' }); return; }
+    if (!(pesoLote > 0) || !(m3Lote > 0)) { setAviso({ t: 'Peso e cubagem do lote precisam ser maiores que zero — confira o produto e a quantidade.', tipo: 'bad' }); return; }
+    const nova: Carga = {
+      id: novoCodigo('NG'),
+      nome: prod.id === 'outro' ? (form.nome.trim() || 'Lote') : prod.nome,
+      destino: form.destino,
+      recebedor: form.recebedor.trim() || `Retirada no porto — ${form.destino}`,
+      telefone: form.telefone.trim() || undefined,
+      remetente: form.remetente.trim() || undefined,
+      peso: Math.round(pesoLote),
+      m3: Math.round(m3Lote * 100) / 100,
+      tipo: prod.tipo,
+      zona: null,
+      status: 'porto',
+      quantidade: qtdLote,
+      notaFiscal: lote.notaFiscal.trim() || undefined,
+      criadoEm: agora(),
+      atualizadoEm: agora(),
+    };
+    p.atualizar((s) => ({ ...s, cargas: [...s.cargas, nova] }));
+    setEtiqueta(nova);
+    setAviso({ t: `Lote ${nova.id} registrado: ${fmtNum(qtdLote)} ${prod.unidade} para ${nova.destino} — ${fmtNum(nova.peso)} kg · ${fmtNum(nova.m3, 2)} m³ · frete ${fmtBRL(previaLote)}. Cole a etiqueta no monte/pallet e bipe uma vez no embarque.`, tipo: 'ok' });
+    setLote({ ...lote, quantidade: null, notaFiscal: '' });
+  }
 
   const cubagem = form.m3Direto ?? (form.comprimento ?? 0) * (form.largura ?? 0) * (form.altura ?? 0);
   const previa = valorFreteCarga(S, { peso: form.peso ?? 0, m3: cubagem, destino: form.destino });
@@ -270,6 +305,44 @@ export function Recebimento(p: ModProps) {
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))', alignItems: 'start' }}>
         <div className="card">
           <h3 className="card-t">🏷️ Receber mercadoria</h3>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+            <button className={`btn ${modo === 'volume' ? 'btn-primario' : 'btn-linha'}`} style={{ flex: 1 }} onClick={() => setModo('volume')}>Volume único</button>
+            <button className={`btn ${modo === 'lote' ? 'btn-primario' : 'btn-linha'}`} style={{ flex: 1 }} onClick={() => setModo('lote')}>Lote / Nota fiscal</button>
+          </div>
+          {modo === 'lote' && (
+            <>
+              <p className="hint" style={{ marginTop: 0 }}>Para material de construção e cargas repetidas: cadastra o <b>lote uma vez</b> (produto padrão × quantidade), gera <b>uma etiqueta</b> e bipa <b>uma vez</b> no embarque e na entrega — sem bipar saca por saca.</p>
+              <div className="form-grid">
+                <label className="cheio">Produto padrão
+                  <select value={lote.produto} disabled={!pode} onChange={(e) => setLote({ ...lote, produto: e.target.value })}>
+                    {PRODUTOS_PADRAO.map((x) => <option key={x.id} value={x.id}>{x.nome}{x.id !== 'outro' ? ` — ${fmtNum(x.pesoKg)} kg · ${fmtNum(x.m3, 3)} m³/un` : ''}</option>)}
+                  </select>
+                </label>
+                <label>Quantidade ({prod.unidade})<CampoNum valor={lote.quantidade} desabilitado={!pode} aoMudar={(v) => setLote({ ...lote, quantidade: v })} placeholder="Ex.: 400" /></label>
+                <label>Nota fiscal (nº ou chave)<input value={lote.notaFiscal} disabled={!pode} onChange={(e) => setLote({ ...lote, notaFiscal: e.target.value })} placeholder="Bipe a DANFE ou digite" /></label>
+                {prod.id === 'outro' && (
+                  <>
+                    <label>Peso por unidade (kg)<CampoNum valor={lote.pesoUn} desabilitado={!pode} aoMudar={(v) => setLote({ ...lote, pesoUn: v })} placeholder="0" /></label>
+                    <label>Cubagem por unidade (m³)<CampoNum valor={lote.m3Un} passo={0.001} desabilitado={!pode} aoMudar={(v) => setLote({ ...lote, m3Un: v })} placeholder="0,000" /></label>
+                  </>
+                )}
+                <label>Destino
+                  <select value={form.destino} disabled={!pode} onChange={(e) => setForm({ ...form, destino: e.target.value })}>
+                    {dests.map((x) => <option key={x} value={x}>{x}</option>)}
+                  </select>
+                </label>
+                <label>Quem vai receber<input value={form.recebedor} disabled={!pode} onChange={(e) => setForm({ ...form, recebedor: e.target.value })} placeholder="Nome / comércio" /></label>
+                <label className="cheio">Remetente<input value={form.remetente} disabled={!pode} onChange={(e) => setForm({ ...form, remetente: e.target.value })} placeholder="Quem está enviando (opcional)" /></label>
+              </div>
+              <div className="vs" style={{ margin: '14px 0' }}>
+                <span>Lote: <b>{fmtNum(pesoLote)} kg · {fmtNum(m3Lote, 2)} m³</b></span>
+                <span>Frete: <b>{fmtBRL(previaLote)}</b></span>
+              </div>
+              <button className="btn btn-primario" style={{ width: '100%' }} disabled={!pode} onClick={registrarLote}>Gerar etiqueta do lote</button>
+              {d && <p className="hint">Tabela para {d.nome}: {fmtBRL(d.freteKg)}/kg ou {fmtBRL(d.freteM3)}/m³ — vale o maior. Confira o peso total na balança de plataforma quando possível.</p>}
+            </>
+          )}
+          {modo === 'volume' && (<>
           <div className="form-grid">
             <label className="cheio">Mercadoria<input value={form.nome} disabled={!pode} onChange={(e) => setForm({ ...form, nome: e.target.value })} placeholder="Ex.: Fardos de arroz 50kg" /></label>
             <label>Destino
@@ -298,6 +371,7 @@ export function Recebimento(p: ModProps) {
           </div>
           <button className="btn btn-primario" style={{ width: '100%' }} disabled={!pode} onClick={registrar}>Gerar código e etiqueta</button>
           {d && <p className="hint">Tabela para {d.nome}: {fmtBRL(d.freteKg)}/kg ou {fmtBRL(d.freteM3)}/m³ — vale o maior.</p>}
+          </>)}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
