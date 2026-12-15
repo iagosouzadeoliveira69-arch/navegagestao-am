@@ -85,6 +85,66 @@ export function Etiqueta({ S, c }: { S: Estado; c: Carga }) {
   );
 }
 
+/* ---------- Mapa fluvial da rota (esquemático, funciona offline) ---------- */
+const ROTA_SOLIMOES: { nome: string; lat: number; lon: number }[] = [
+  { nome: 'Manaus', lat: -3.12, lon: -60.02 },
+  { nome: 'Codajás', lat: -3.83, lon: -62.06 },
+  { nome: 'Coari', lat: -4.08, lon: -63.14 },
+  { nome: 'Tefé', lat: -3.35, lon: -64.71 },
+  { nome: 'Alvarães', lat: -3.22, lon: -64.80 },
+  { nome: 'Uarini', lat: -2.98, lon: -65.17 },
+  { nome: 'Fonte Boa', lat: -2.51, lon: -66.09 },
+  { nome: 'Jutaí', lat: -2.75, lon: -66.77 },
+  { nome: 'Tonantins', lat: -2.87, lon: -67.79 },
+  { nome: 'Santo Antônio do Içá', lat: -3.10, lon: -67.94 },
+  { nome: 'São Paulo de Olivença', lat: -3.45, lon: -68.74 },
+  { nome: 'Amaturá', lat: -3.37, lon: -68.20 },
+  { nome: 'Benjamin Constant', lat: -4.38, lon: -70.03 },
+  { nome: 'Tabatinga', lat: -4.23, lon: -69.94 },
+];
+
+function MapaFluvial({ pos, vel }: { pos: { lat: number; lon: number } | null; vel: number }) {
+  const W = 720, H = 300, M = 46;
+  const lons = ROTA_SOLIMOES.map((p) => p.lon), lats = ROTA_SOLIMOES.map((p) => p.lat);
+  const minLon = Math.min(...lons) - .4, maxLon = Math.max(...lons) + .4;
+  const minLat = Math.min(...lats) - .35, maxLat = Math.max(...lats) + .35;
+  const X = (lon: number) => M + ((lon - minLon) / (maxLon - minLon)) * (W - 2 * M);
+  const Y = (lat: number) => H - M - ((lat - minLat) / (maxLat - minLat)) * (H - 2 * M);
+  const caminho = ROTA_SOLIMOES.map((p, i) => `${i ? 'L' : 'M'}${X(p.lon).toFixed(1)},${Y(p.lat).toFixed(1)}`).join(' ');
+  const barco = pos ?? ROTA_SOLIMOES[0];
+  // próximo porto à frente (subindo o rio = longitude menor)
+  const proximos = ROTA_SOLIMOES.filter((p) => p.lon < barco.lon - .02);
+  const proximo = proximos[proximos.length - 1];
+  const distProximo = proximo ? distanciaRetaKm(barco.lat, barco.lon, proximo.lat, proximo.lon) * FATOR_RIO : null;
+  const etaProximo = distProximo != null ? etaHoras(distProximo, vel) : null;
+  return (
+    <div style={{ margin: '10px 0 14px' }}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', background: 'linear-gradient(180deg,#0d2b45,#123a5c)', borderRadius: 14 }} role="img" aria-label="Mapa fluvial Manaus a Tabatinga">
+        <path d={caminho} fill="none" stroke="#38bdf8" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" opacity=".55" />
+        <path d={caminho} fill="none" stroke="#bae6fd" strokeWidth="2" strokeDasharray="7 6" strokeLinecap="round" />
+        {ROTA_SOLIMOES.map((p) => (
+          <g key={p.nome}>
+            <circle cx={X(p.lon)} cy={Y(p.lat)} r={p.nome === 'Manaus' || p.nome === 'Benjamin Constant' || p.nome === 'Tabatinga' ? 6 : 4}
+              fill={proximo?.nome === p.nome ? '#f59e0b' : '#fff'} stroke="#0a1f33" strokeWidth="2" />
+            <text x={X(p.lon)} y={Y(p.lat) - 11} textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#eaf2f9">{p.nome}</text>
+          </g>
+        ))}
+        <g transform={`translate(${X(barco.lon)},${Y(barco.lat)})`}>
+          <circle r="17" fill="rgba(245,158,11,.28)" />
+          <text textAnchor="middle" dominantBaseline="central" fontSize="21">🚢</text>
+        </g>
+        <text x={X(barco.lon)} y={Y(barco.lat) + 30} textAnchor="middle" fontSize="13" fontWeight="800" fill="#fbbf24">
+          {fmtNum(vel, 1)} km/h · subindo o Solimões
+        </text>
+      </svg>
+      <p className="hint" style={{ marginTop: 8 }}>
+        {pos ? 'Posição pelo GPS do aparelho.' : 'Sem GPS ainda: mostrando a saída de Manaus. Permita a localização para ver a posição real.'}
+        {proximo && etaProximo != null && <> Próximo porto: <b>{proximo.nome}</b>, a ~{fmtNum(distProximo!)} km — chegada em ~{fmtNum(etaProximo, 1)} h neste ritmo.</>}
+      </p>
+    </div>
+  );
+}
+
 /* ---------- Velocidade GPS e previsão de chegada ---------- */
 function VelocidadeGps({ S }: { S: Estado }) {
   const [vel, setVel] = useState<number | null>(null);
@@ -126,6 +186,7 @@ function VelocidadeGps({ S }: { S: Estado }) {
         <label>Velocidade manual <output>{fmtNum(manual)} km/h</output></label>
         <input type="range" min={5} max={30} step={0.5} value={manual} onChange={(e) => setManual(Number(e.target.value))} />
       </div>
+      <MapaFluvial pos={pos} vel={v} />
       <div className="tabela-rolagem">
         <table>
           <thead><tr><th>Destino</th><th>Distância restante*</th><th>Tempo estimado</th><th>Chegada prevista</th></tr></thead>
