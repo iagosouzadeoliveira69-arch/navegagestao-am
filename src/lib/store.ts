@@ -9,16 +9,16 @@ import { supabase } from './supabase';
 
 export type StatusSync = 'local' | 'sincronizado' | 'enviando' | 'pendente' | 'sem-sinal' | 'erro';
 
-const chaveLocal = (empresaId: string | null) => (empresaId ? `navegagestao-v3-${empresaId}` : 'navegagestao-demo-v3');
+/** Chave local de cada modo: a demonstração tem armazenamento próprio e
+    isolado do da conta (a chave antiga da demo podia receber dados reais ao
+    trocar de modo; por isso a chave nova, que começa limpa dos exemplos). */
+export const chaveLocal = (empresaId: string | null) =>
+  (empresaId ? `navegagestao-v3-${empresaId}` : 'navegagestao-demo-isolada-v1');
 
 function lerLocal(empresaId: string | null): Estado | null {
   try {
     const raw = localStorage.getItem(chaveLocal(empresaId));
     if (raw) return migrar(JSON.parse(raw));
-    if (!empresaId) {
-      const antigo = localStorage.getItem('navegagestao-am-v2'); // dados do protótipo anterior
-      if (antigo) return migrar(JSON.parse(antigo));
-    }
   } catch { /* dados corrompidos: começa do zero */ }
   return null;
 }
@@ -42,17 +42,23 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
   const enviando = useRef(false);
   const SRef = useRef(S);
   SRef.current = S;
+  // de qual empresa/modo é o estado em memória: sem isso, ao trocar de modo o
+  // efeito de salvar gravava o estado antigo (ex.: dados reais) na chave do
+  // modo novo (demonstração), misturando os dois.
+  const donoDoEstado = useRef<string | null>(empresaId);
 
-  // troca de empresa (login/logout): recarrega a cópia local certa
+  // troca de empresa (login/logout/demo): recarrega a cópia local certa
   useEffect(() => {
+    donoDoEstado.current = empresaId;
     setS(lerLocal(empresaId) ?? (empresaId ? estadoVazio() : seed()));
     setCarregado(!online);
     setStatus(online ? 'pendente' : 'local');
     ultimoRemoto.current = '';
   }, [empresaId, online]);
 
-  // salva no aparelho a cada mudança
+  // salva no aparelho a cada mudança (só na chave do dono atual do estado)
   useEffect(() => {
+    if (donoDoEstado.current !== empresaId) return;
     const e = gravarLocal(empresaId, S);
     if (e) setErro(e);
   }, [S, empresaId]);

@@ -28,5 +28,6 @@ export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss(), serviceWorker()],
   build: { chunkSizeWarningLimit: 900 },
-  test: { environment: 'node' },
+  // jsdom: os testes da NF-e usam DOMParser, que não existe no ambiente node
+  test: { environment: 'jsdom' },
 } as Parameters<typeof defineConfig>[0])

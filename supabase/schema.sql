@@ -41,7 +41,9 @@ create table if not exists convites (
   criado_por uuid references perfis(id) on delete set null,
   usado_por uuid references perfis(id) on delete set null,
   usado_em timestamptz,
-  criado_em timestamptz not null default now()
+  criado_em timestamptz not null default now(),
+  expira_em timestamptz,   -- convite vale 7 dias
+  revogado_em timestamptz  -- dono pode revogar antes do uso
 );
 create index if not exists convites_empresa_idx on convites(empresa_id);
 
@@ -84,11 +86,13 @@ returns text language plpgsql security definer set search_path = public as $$
 declare v_cod text;
 begin
   if meu_papel() is distinct from 'dono' then raise exception 'Só o dono pode convidar.'; end if;
+  if p_papel = 'dono' then raise exception 'Convite não cria outro dono.'; end if;
   loop
     v_cod := upper(substr(translate(encode(extensions.gen_random_bytes(8), 'base64'), '+/=0O1Il', ''), 1, 6));
     exit when length(v_cod) = 6 and not exists (select 1 from convites where codigo = v_cod);
   end loop;
-  insert into convites(codigo, empresa_id, papel, criado_por) values (v_cod, minha_empresa(), p_papel, auth.uid());
+  insert into convites(codigo, empresa_id, papel, criado_por, expira_em)
+    values (v_cod, minha_empresa(), p_papel, auth.uid(), now() + interval '7 days');
   return v_cod;
 end $$;
 
@@ -104,6 +108,11 @@ begin
   select * into v from convites where codigo = upper(trim(p_codigo)) for update;
   if not found then raise exception 'Código de convite não encontrado.'; end if;
   if v.usado_por is not null then raise exception 'Este convite já foi usado. Peça um novo ao dono.'; end if;
+  if v.revogado_em is not null then raise exception 'Este convite foi revogado. Peça um novo ao dono.'; end if;
+  if v.expira_em is not null and v.expira_em < now() then
+    raise exception 'Este convite expirou. Peça um novo ao dono.';
+  end if;
+  if v.papel = 'dono' then raise exception 'Convite não cria outro dono. Peça um novo ao dono.'; end if;
   insert into perfis(id, empresa_id, nome, email, papel)
     values (auth.uid(), v.empresa_id, coalesce(nullif(trim(p_nome), ''), 'Colaborador'), auth.email(), v.papel);
   update convites set usado_por = auth.uid(), usado_em = now() where codigo = v.codigo;
@@ -113,15 +122,31 @@ end $$;
 -- Dono muda a função ou desativa alguém da equipe
 create or replace function alterar_membro(p_id uuid, p_papel papel_usuario, p_ativo boolean)
 returns void language plpgsql security definer set search_path = public as $$
+declare v_atual papel_usuario;
 begin
   if meu_papel() is distinct from 'dono' then raise exception 'Só o dono administra a equipe.'; end if;
-  if not exists (select 1 from perfis where id = p_id and empresa_id = minha_empresa()) then
-    raise exception 'Pessoa não encontrada na sua empresa.';
+  select papel into v_atual from perfis where id = p_id and empresa_id = minha_empresa();
+  if not found then raise exception 'Pessoa não encontrada na sua empresa.'; end if;
+  if p_papel = 'dono' and v_atual <> 'dono' then
+    raise exception 'Não é possível promover a dono por aqui.';
   end if;
   if p_id = auth.uid() and (p_papel <> 'dono' or not p_ativo) then
     raise exception 'Você não pode tirar o próprio acesso de dono.';
   end if;
   update perfis set papel = p_papel, ativo = p_ativo where id = p_id;
+end $$;
+
+-- Dono revoga um convite ainda não usado
+create or replace function revogar_convite(p_codigo text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if meu_papel() is distinct from 'dono' then raise exception 'Só o dono pode revogar convites.'; end if;
+  update convites set revogado_em = now()
+   where codigo = upper(trim(p_codigo))
+     and empresa_id = minha_empresa()
+     and usado_por is null
+     and revogado_em is null;
+  if not found then raise exception 'Convite não encontrado ou já usado/revogado.'; end if;
 end $$;
 
 -- Rastreio público da encomenda pelo código da etiqueta (sem login)
@@ -199,10 +224,12 @@ revoke all on function criar_empresa(text, text) from public, anon;
 revoke all on function criar_convite(papel_usuario) from public, anon;
 revoke all on function aceitar_convite(text, text) from public, anon;
 revoke all on function alterar_membro(uuid, papel_usuario, boolean) from public, anon;
+revoke all on function revogar_convite(text) from public, anon;
 grant execute on function criar_empresa(text, text) to authenticated;
 grant execute on function criar_convite(papel_usuario) to authenticated;
 grant execute on function aceitar_convite(text, text) to authenticated;
 grant execute on function alterar_membro(uuid, papel_usuario, boolean) to authenticated;
+grant execute on function revogar_convite(text) to authenticated;
 grant execute on function rastrear(text) to anon, authenticated;
 revoke execute on function minha_empresa() from public, anon;
 revoke execute on function meu_papel() from public, anon;

@@ -14,8 +14,8 @@ export function Combustivel(p: ModProps) {
   const pesoSim = pesoSimuladoT(S);
   const horas = horasViagem(S);
   const lh = consumoLh(cfg, f.sentido, pesoSim, f.rpm);
-  const lhMeta = consumoLh(cfg, f.sentido, pesoSim, cfg.rpmMeta);
-  const economia = Math.max(lh - lhMeta, 0) * horas * f.diesel;
+  const lhRotacaoEconomica = consumoLh(cfg, f.sentido, pesoSim, cfg.rpmMeta);
+  const economia = Math.max(lh - lhRotacaoEconomica, 0) * horas * f.diesel;
   const real = consumoReal(S);
   const dv = dieselViagem(S);
   const lhEstimadoReal = consumoLh(cfg, f.sentido, pesoRealT(S), f.rpm);
@@ -62,7 +62,8 @@ export function Combustivel(p: ModProps) {
             <div className="big-number">{fmtNum(lh)} L/h</div>
             <p className="kpi-sub">{fmtNum(horas)} h {f.sentido === 'subindo' ? 'subindo' : 'descendo'} = {fmtNum(lh * horas)} L ≈ {fmtBRL(lh * horas * f.diesel)}.</p>
             <Barra pct={(lh / 180) * 100} cor={f.rpm <= cfg.rpmMeta + 50 ? 'var(--emerald)' : f.rpm <= cfg.rpmMeta + 250 ? '#f59e0b' : 'var(--coral)'} />
-            <div className="vs"><span>Meta: <b>{fmtNum(lhMeta)} L/h</b></span><span>Simulado: <b>{fmtNum(lh)} L/h</b></span></div>
+            <div className="vs"><span>Meta (Configurações): <b>{fmtNum(cfg.metas.lh)} L/h</b></span><span>Simulado: <b>{fmtNum(lh)} L/h</b></span></div>
+            <p className="hint">Na rotação econômica ({fmtNum(cfg.rpmMeta)} RPM), o consumo estimado é {fmtNum(lhRotacaoEconomica)} L/h com este peso.</p>
           </div>
           <div className="card" style={{ borderColor: economia > 0 ? '#f3ddae' : '#bfe8d6', background: economia > 0 ? '#fffaf0' : 'var(--emerald-bg)' }}>
             <div className="kpi-label">Economia voltando para a meta</div>

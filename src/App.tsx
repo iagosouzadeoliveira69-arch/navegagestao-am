@@ -85,14 +85,16 @@ export default function App() {
   }
 
   if (demo) {
-    return <Sistema empresaId={null} perfil={null} empresaNome={null} aoSair={() => { gravar('navegagestao-modo', null); setDemo(!bancoConfigurado); }} />;
+    return <Sistema key="demo" empresaId={null} perfil={null} empresaNome={null} aoSair={() => { gravar('navegagestao-modo', null); setDemo(!bancoConfigurado); }} />;
   }
   if (verificando) return <div className="acesso"><div className="acesso-card" style={{ textAlign: 'center' }}>Carregando...</div></div>;
   if (!sessao) return <Login conviteUrl={conviteUrl} aoDemo={() => { gravar('navegagestao-modo', 'demo'); setDemo(true); }} />;
   if (erroPerfil) return <div className="acesso"><div className="acesso-card"><div className="alert alert-warn">{erroPerfil}</div><button className="btn btn-primario" style={{ marginTop: 12 }} onClick={recarregarPerfil}>Tentar de novo</button></div></div>;
   if (!perfil) return <PrimeiroAcesso email={sessao.user.email ?? ''} conviteUrl={conviteUrl} aoConcluir={recarregarPerfil} aoSair={() => supabase!.auth.signOut()} />;
   if (!perfil.ativo) return <div className="acesso"><div className="acesso-card"><div className="alert alert-bad">Seu acesso foi bloqueado pelo dono da empresa.</div><button className="link" onClick={() => supabase!.auth.signOut()}>Sair</button></div></div>;
-  return <Sistema empresaId={perfil.empresa_id} perfil={perfil} empresaNome={empresa} aoSair={() => supabase!.auth.signOut()} />;
+  // key por empresa/modo: trocar de conta ou entrar na demonstração remonta o
+  // sistema do zero, sem carregar o estado (nem o armazenamento) do modo anterior
+  return <Sistema key={perfil.empresa_id} empresaId={perfil.empresa_id} perfil={perfil} empresaNome={empresa} aoSair={() => supabase!.auth.signOut()} />;
 }
 
 function Sistema({ empresaId, perfil, empresaNome, aoSair }: { empresaId: string | null; perfil: Perfil | null; empresaNome: string | null; aoSair: () => void }) {
