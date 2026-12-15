@@ -13,16 +13,16 @@ Supabase no plano grátis (login e banco). Nenhum crédito do Lovable é usado.
 | Tela | O que faz |
 |---|---|
 | Painel | Ocupação, consumo, lucro e nível do rio contra as metas; previsão de chegada por porto; passageiros por trecho; pendências |
-| Recebimento & Bipagem | Cadastra o volume, calcula o frete (maior entre peso e cubagem), gera etiqueta com código de barras Code 128 e bipa (leitor USB/Bluetooth ou câmera do celular) |
+| Recebimento & Bipagem | Cadastra o volume ou lote (catálogo de produtos × quantidade, com alerta/teto contra quantidade absurda), importa o XML da NF-e (peso pela unidade da nota, catálogo e volumes `<vol>`; item sem peso nasce marcado "conferir"), calcula o frete (maior entre peso e cubagem), gera etiqueta com código de barras Code 128 e bipa (leitor USB/Bluetooth ou câmera do celular) |
 | Estufagem LIFO | Arrastar ou tocar para posicionar; posição sugerida automática; alerta de ordem LIFO, calado, capacidade de cada zona e equilíbrio bombordo/boreste |
-| Volumes & Entregas | Busca, filtros, canhoto com nome, documento, assinatura no dedo e foto; ocorrências (avaria, extravio, recusa) |
+| Volumes & Entregas | Busca, filtros, canhoto com nome, documento, assinatura no dedo e foto; lote divisível (parte para outra zona, entrega parcial com canhoto próprio, avaria/recusa parcial); ocorrências |
 | Passagens | Venda com vagas por trecho, preço proporcional ao percurso, bilhete com código, embarque/desembarque, manifesto |
 | Combustível | Simulador de rotação e registro real de horímetro e litros (o DRE passa a usar o consumo medido) |
 | Rio & Seca | Régua do dia sugere o cenário; calado, taxa de seca e transbordo entram na estufagem e no DRE |
 | DRE da Viagem | Receita e custo da viagem; exporta manifesto de cargas e passageiros para Excel |
 | Histórico | Fecha a viagem, guarda o resultado e compara lucro por viagem e por estação do rio |
 | Rastrear | Cliente consulta a encomenda pelo código, sem login (`?rastreio=CODIGO`) |
-| Configurações | Rota, tempos, tarifas, custos, capacidades, cenários, consumo e metas da **sua** embarcação; backup |
+| Configurações | Rota, tempos, tarifas, custos, capacidades, cenários, consumo, metas e **catálogo de produtos editável** (peso/cubagem/palavras-chave/teto por produto) da **sua** embarcação; backup |
 | Equipe | Dono convida pelo WhatsApp com código; muda função ou bloqueia acesso |
 
 ## Quem vê o quê
