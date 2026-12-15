@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { estadoVazio, mesclar, migrar, seed, type Estado } from './domain';
+import { errosDoEstado, estadoVazio, estadoValido, mesclar, seed, type Estado } from './domain';
 import { supabase } from './supabase';
 
 /* Estado da viagem:
@@ -18,7 +18,7 @@ export const chaveLocal = (empresaId: string | null) =>
 function lerLocal(empresaId: string | null): Estado | null {
   try {
     const raw = localStorage.getItem(chaveLocal(empresaId));
-    if (raw) return migrar(JSON.parse(raw));
+    if (raw) return estadoValido(JSON.parse(raw)); // inválido: null (demo cai no seed; conta real, no vazio)
   } catch { /* dados corrompidos: começa do zero */ }
   return null;
 }
@@ -39,6 +39,7 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
   const [erro, setErro] = useState<string | null>(null);
   const [carregado, setCarregado] = useState(!online);
   const ultimoRemoto = useRef<string>(''); // JSON da última versão igual à do banco
+  const remotoInvalido = useRef(false); // banco com formato inválido: não sobrescrever sem restauração explícita
   const enviando = useRef(false);
   const SRef = useRef(S);
   SRef.current = S;
@@ -70,7 +71,18 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
       const { data, error } = await supabase.from('viagem_estado').select('dados').eq('empresa_id', empresaId).maybeSingle();
       if (error) throw error;
       if (data?.dados) {
-        const remoto = migrar(data.dados);
+        const remoto = estadoValido(data.dados);
+        if (!remoto) {
+          // Não substitui a cópia local nem vira demonstração; e bloqueia o
+          // envio automático para não apagar o que está no banco sem o dono
+          // restaurar um backup válido (substituir libera o bloqueio).
+          remotoInvalido.current = true;
+          setErro('Os dados da viagem no banco estão em formato inválido e não foram substituídos. Restaure um backup válido em Configurações ou fale com o dono.');
+          setStatus('erro');
+          setCarregado(true);
+          return;
+        }
+        remotoInvalido.current = false;
         ultimoRemoto.current = JSON.stringify(remoto);
         setS((local) => {
           if (substituir || local.atualizadoEm === 0) return remoto;
@@ -92,7 +104,10 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
 
   const enviar = useCallback(async () => {
     if (!online || !supabase || !empresaId || enviando.current) return;
+    if (remotoInvalido.current) { setStatus('erro'); return; }
     const atual = SRef.current;
+    const erros = errosDoEstado(atual);
+    if (erros.length) { setErro(`Estado local inválido, não enviado: ${erros[0]}`); setStatus('erro'); return; }
     const json = JSON.stringify(atual);
     if (json === ultimoRemoto.current) { setStatus('sincronizado'); return; }
     if (!navigator.onLine) { setStatus('sem-sinal'); return; }
@@ -106,7 +121,7 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
       setStatus(JSON.stringify(SRef.current) === json ? 'sincronizado' : 'pendente');
     } catch (e) {
       const msg = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
-      if (/configura|fechar a viagem/i.test(msg)) {
+      if (/configura|fechar a viagem|papel|permiss/i.test(msg)) {
         // o banco recusou uma alteração que este papel não pode fazer: volta para a versão do banco
         setErro(msg);
         await puxar(true);
@@ -158,6 +173,7 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
   }, []);
 
   const substituir = useCallback((novo: Estado) => {
+    remotoInvalido.current = false; // restauração explícita do dono/demo
     setS({ ...novo, atualizadoEm: Date.now() });
   }, []);
 

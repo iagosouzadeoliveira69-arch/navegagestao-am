@@ -2,7 +2,7 @@
    Extrai emitente, destinatário, itens e peso do transporte para criar os
    lotes automaticamente, sem digitação e sem certificado digital. */
 
-import { novoCodigo, produtoPadraoParaItem, type Carga } from './domain';
+import { novoCodigoUnico, produtoPadraoParaItem, type Carga } from './domain';
 
 export interface ItemNFe {
   nome: string;
@@ -86,14 +86,15 @@ export const M3_POR_KG_PADRAO = 0.0015;
 
 /** Lotes (uma etiqueta por item) criados a partir da nota, já com a chave de
     44 dígitos gravada para bloquear importação duplicada do mesmo XML. */
-export function lotesDaNota(nota: NotaFiscal, destino: string, agoraMs = Date.now()): Carga[] {
+export function lotesDaNota(nota: NotaFiscal, destino: string, agoraMs = Date.now(), existentes: Iterable<string> = []): Carga[] {
+  const usados = new Set(existentes);
   const chave = nota.chave.replace(/\D/g, '');
   return nota.itens.map((i) => {
     const padrao = produtoPadraoParaItem(i.nome);
     const peso = i.pesoKg > 0 ? i.pesoKg : Math.round(i.quantidade * (padrao?.pesoKg ?? 0));
     const m3 = padrao ? Math.round(i.quantidade * padrao.m3 * 100) / 100 : Math.round(peso * M3_POR_KG_PADRAO * 100) / 100;
     return {
-      id: novoCodigo('NG'),
+      id: (() => { const id = novoCodigoUnico('NG', usados); usados.add(id); return id; })(),
       nome: i.nome,
       destino,
       recebedor: nota.destinatario || `Retirada no porto — ${destino}`,

@@ -26,7 +26,7 @@ export async function carregarPerfil(): Promise<{ perfil: Perfil | null; empresa
   if (!supabase) return { perfil: null, empresa: null };
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return { perfil: null, empresa: null };
-  const { data, error } = await supabase.from('perfis').select('*').eq('id', u.user.id).maybeSingle();
+  const { data, error } = await supabase.from('perfis').select('id,empresa_id,nome,email,papel,ativo').eq('id', u.user.id).maybeSingle();
   if (error) throw error;
   if (!data) return { perfil: null, empresa: null };
   const { data: emp } = await supabase.from('empresas').select('nome').eq('id', data.empresa_id).maybeSingle();

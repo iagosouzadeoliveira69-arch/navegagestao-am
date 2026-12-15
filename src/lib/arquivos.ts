@@ -1,4 +1,4 @@
-import { STATUS_LABEL, cargasAtivas, migrar, valorFreteCarga, type Estado, type ResumoViagem } from './domain';
+import { STATUS_LABEL, cargasAtivas, estadoValido, valorFreteCarga, type Estado, type ResumoViagem } from './domain';
 
 /* Exportações para Excel (CSV com ; e vírgula decimal, como o Excel em pt-BR
    abre direto) e backup completo em JSON. */
@@ -51,6 +51,7 @@ export function backupJSON(s: Estado) {
 export async function lerBackup(arquivo: File): Promise<Estado> {
   const texto = await arquivo.text();
   const dados = JSON.parse(texto);
-  if (!dados || typeof dados !== 'object' || !Array.isArray(dados.cargas)) throw new Error('Arquivo não é um backup do NavegaGestão.');
-  return migrar(dados);
+  const estado = estadoValido(dados);
+  if (!estado) throw new Error('Arquivo não é um backup válido do NavegaGestão.');
+  return estado;
 }
