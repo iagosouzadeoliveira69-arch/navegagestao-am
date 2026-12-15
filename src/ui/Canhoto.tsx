@@ -2,31 +2,14 @@ import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import type { Canhoto as TCanhoto, Carga } from '../lib/domain';
 import { fmtNum } from '../lib/domain';
+import { comprimirFoto, urlFotoCanhoto } from '../lib/fotos';
+import { supabase } from '../lib/supabase';
 import { Modal, imprimir } from './comum';
 
 /* Canhoto digital: nome de quem recebeu, documento, assinatura no dedo e
-   foto opcional do volume entregue. Imagens são reduzidas para caber no
-   aparelho e na sincronização mesmo com internet fraca. */
-
-async function comprimirFoto(arquivo: File, largura = 480, qualidade = 0.6): Promise<string> {
-  const url = URL.createObjectURL(arquivo);
-  try {
-    const img = await new Promise<HTMLImageElement>((ok, falha) => {
-      const i = new Image();
-      i.onload = () => ok(i);
-      i.onerror = falha;
-      i.src = url;
-    });
-    const escala = Math.min(1, largura / img.width);
-    const c = document.createElement('canvas');
-    c.width = Math.round(img.width * escala);
-    c.height = Math.round(img.height * escala);
-    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', qualidade);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
+   foto opcional do volume entregue. A foto é comprimida com teto de tamanho
+   e, havendo sinal, sobe para o Storage (fora do JSON da viagem); enquanto
+   não sobe, fica no aparelho como antes. */
 
 function Assinatura({ aoMudar }: { aoMudar: (dataUrl: string | null) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -120,12 +103,30 @@ export function CanhotoModal({ carga, usuario, aoConfirmar, aoFechar }: {
 
 export function VerCanhoto({ carga, aoFechar }: { carga: Carga; aoFechar: () => void }) {
   const c = carga.canhoto!;
+  // foto já enviada ao Storage: busca a URL assinada; foto ainda no JSON
+  // (offline ou migração pendente) aparece direto do data URL
+  const [fotoRemota, setFotoRemota] = useState<string | null>(null);
+  const [fotoIndisponivel, setFotoIndisponivel] = useState(false);
+  useEffect(() => {
+    if (c.foto || !c.fotoRef) return;
+    let vivo = true;
+    urlFotoCanhoto(supabase, c.fotoRef).then((u) => {
+      if (!vivo) return;
+      if (u) setFotoRemota(u); else setFotoIndisponivel(true);
+    });
+    return () => { vivo = false; };
+  }, [c.foto, c.fotoRef]);
   return (
     <Modal titulo={`Canhoto — ${carga.id}`} aoFechar={aoFechar}>
       <p><b>{carga.nome}</b> · {carga.destino}</p>
       <p className="hint">Recebido por <b>{c.recebidoPor}</b>{c.documento ? ` (doc. ${c.documento})` : ''} em {new Date(c.quando).toLocaleString('pt-BR')}{c.registradoPor ? ` · registrado por ${c.registradoPor}` : ''}.</p>
       {c.assinatura && <img src={c.assinatura} alt="Assinatura" className="foto-previa" />}
-      {c.foto && <img src={c.foto} alt="Foto da entrega" className="foto-previa" />}
+      {(c.foto || fotoRemota) && <img src={c.foto ?? fotoRemota!} alt="Foto da entrega" className="foto-previa" />}
+      {!c.foto && c.fotoRef && !fotoRemota && (
+        <p className="hint">{fotoIndisponivel
+          ? '📷 A foto desta entrega está guardada no servidor; conecte-se para vê-la.'
+          : '📷 Carregando a foto da entrega...'}</p>
+      )}
       <button className="btn btn-linha" style={{ marginTop: 10 }} onClick={() => imprimir('modal')}>🖨️ Imprimir comprovante</button>
     </Modal>
   );

@@ -1,11 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { estadoVazio, mesclar, migrar, seed, type Estado } from './domain';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  assinaturaConflito, avancarRelogio, carimbarAlteracoes, detectarConflitos, estadoVazio,
+  mesclarComConflitos, migrar, novoCodigo, reverterNaoAutorizado, seed, type ConflitoSync, type Estado,
+} from './domain';
+import {
+  aplicarFotoEnviada, AVISO_ARMAZENAMENTO, enviarFotosPendentes, fotosPendentes,
+  removerFotosJaEnviadas, resumoArmazenamento, type ResumoArmazenamento,
+} from './fotos';
 import { supabase } from './supabase';
 
 /* Estado da viagem:
    - sempre salvo no aparelho (abre e funciona sem sinal no rio);
    - no modo com login, enviado ao banco quando há sinal e recebido ao vivo
-     das outras pessoas; as cópias são juntadas item a item (domain.mesclar). */
+     das outras pessoas; as cópias são juntadas item a item (domain.mesclar),
+     com relógio lógico por item/grupo — trabalho offline não é descartado:
+     se o banco recusa uma alteração que o papel não pode fazer (configuração
+     ou fechar viagem), só essa parte é revertida e o usuário é avisado;
+   - conflitos da junção (lotação/zona estouradas) ficam visíveis até a
+     equipe resolver, em vez de serem aceitos em silêncio;
+   - fotos de canhoto sobem para o Supabase Storage quando há sinal e saem
+     do JSON; sem o bucket (migração pendente) ou sem sinal, ficam no JSON
+     como antes — nada se perde. */
 
 export type StatusSync = 'local' | 'sincronizado' | 'enviando' | 'pendente' | 'sem-sinal' | 'erro';
 
@@ -15,6 +30,19 @@ export type StatusSync = 'local' | 'sincronizado' | 'enviando' | 'pendente' | 's
 export const chaveLocal = (empresaId: string | null) =>
   (empresaId ? `navegagestao-v3-${empresaId}` : 'navegagestao-demo-isolada-v1');
 
+/** Identidade estável deste aparelho, usada no desempate do relógio lógico. */
+function idAparelho(): string {
+  try {
+    const salvo = localStorage.getItem('navegagestao-aparelho');
+    if (salvo) return salvo;
+    const novo = novoCodigo('AP', 8);
+    localStorage.setItem('navegagestao-aparelho', novo);
+    return novo;
+  } catch {
+    return novoCodigo('AP', 8);
+  }
+}
+
 function lerLocal(empresaId: string | null): Estado | null {
   try {
     const raw = localStorage.getItem(chaveLocal(empresaId));
@@ -23,23 +51,39 @@ function lerLocal(empresaId: string | null): Estado | null {
   return null;
 }
 
-function gravarLocal(empresaId: string | null, s: Estado): string | null {
+function gravarLocal(empresaId: string | null, s: Estado): { erro: string | null; tamanho: number } {
+  const json = JSON.stringify(s);
   try {
-    localStorage.setItem(chaveLocal(empresaId), JSON.stringify(s));
-    return null;
+    localStorage.setItem(chaveLocal(empresaId), json);
+    return { erro: null, tamanho: json.length };
   } catch {
-    return 'A memória do navegador encheu. Faça um backup (Configurações) e feche a viagem para liberar espaço.';
+    return {
+      erro: 'A memória do navegador encheu e a última alteração pode não ter sido salva neste aparelho. '
+        + 'Conecte-se para sincronizar (as fotos de canhoto saem do aparelho), faça um backup em Configurações '
+        + 'e feche a viagem para liberar espaço.',
+      tamanho: json.length,
+    };
   }
 }
+
+const mb = (caracteres: number) => (caracteres / 1_000_000).toFixed(1).replace('.', ',');
 
 export function useEstado(empresaId: string | null, nomeEmpresa?: string | null) {
   const online = empresaId !== null && supabase !== null;
   const [S, setS] = useState<Estado>(() => lerLocal(empresaId) ?? (empresaId ? estadoVazio() : seed()));
   const [status, setStatus] = useState<StatusSync>(online ? 'pendente' : 'local');
   const [erro, setErro] = useState<string | null>(null);
+  const [avisosSync, setAvisosSync] = useState<string[]>([]);
+  const [armazenamento, setArmazenamento] = useState<ResumoArmazenamento | null>(null);
   const [carregado, setCarregado] = useState(!online);
   const ultimoRemoto = useRef<string>(''); // JSON da última versão igual à do banco
   const enviando = useRef(false);
+  const enviandoFotos = useRef(false);
+  const proximaTentativaFotos = useRef(0);
+  const avisouFotos = useRef(false);
+  const avisouQuota = useRef(false);
+  const conflitosVistos = useRef<Set<string> | null>(null);
+  const [aparelho] = useState(idAparelho);
   const SRef = useRef(S);
   SRef.current = S;
   // de qual empresa/modo é o estado em memória: sem isso, ao trocar de modo o
@@ -47,23 +91,71 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
   // modo novo (demonstração), misturando os dois.
   const donoDoEstado = useRef<string | null>(empresaId);
 
+  const avisarSync = useCallback((mensagens: string[]) => {
+    if (!mensagens.length) return;
+    setAvisosSync((antes) => [...antes, ...mensagens.filter((m) => !antes.includes(m))]);
+  }, []);
+
+  // conflitos atuais (lotação/zona estouradas): visíveis até resolver
+  const conflitos: ConflitoSync[] = useMemo(() => detectarConflitos(S), [S]);
+  useEffect(() => {
+    const assinaturas = new Set(conflitos.map(assinaturaConflito));
+    if (conflitosVistos.current === null) {
+      // primeira leitura (cópia local): registra sem alarmar; conflito que
+      // nascer de uma junção posterior avisa na hora
+      conflitosVistos.current = assinaturas;
+      return;
+    }
+    const novos = conflitos.filter((c) => !conflitosVistos.current!.has(assinaturaConflito(c)));
+    conflitosVistos.current = assinaturas;
+    if (novos.length) avisarSync(novos.map((c) => c.mensagem));
+  }, [conflitos, avisarSync]);
+
   // troca de empresa (login/logout/demo): recarrega a cópia local certa
   useEffect(() => {
     donoDoEstado.current = empresaId;
     setS(lerLocal(empresaId) ?? (empresaId ? estadoVazio() : seed()));
     setCarregado(!online);
     setStatus(online ? 'pendente' : 'local');
+    setAvisosSync([]);
+    conflitosVistos.current = null;
+    avisouQuota.current = false;
     ultimoRemoto.current = '';
   }, [empresaId, online]);
 
   // salva no aparelho a cada mudança (só na chave do dono atual do estado)
   useEffect(() => {
     if (donoDoEstado.current !== empresaId) return;
-    const e = gravarLocal(empresaId, S);
-    if (e) setErro(e);
-  }, [S, empresaId]);
+    let atual = S;
+    let r = gravarLocal(empresaId, atual);
+    if (r.erro) {
+      // emergência de quota: fotos já no Storage não precisam ficar no JSON
+      const enxuto = removerFotosJaEnviadas(atual);
+      if (enxuto !== atual) {
+        atual = enxuto;
+        r = gravarLocal(empresaId, atual);
+        if (!r.erro) setS(atual);
+      }
+    }
+    if (r.erro) setErro(r.erro);
+    setArmazenamento((antes) => {
+      const novo = resumoArmazenamento(atual);
+      return antes && Math.abs(antes.tamanhoJson - novo.tamanhoJson) < 50_000
+        && antes.qtdPendentesEnvio === novo.qtdPendentesEnvio ? antes : novo;
+    });
+    if (r.tamanho > AVISO_ARMAZENAMENTO && !avisouQuota.current) {
+      avisouQuota.current = true;
+      const resumo = resumoArmazenamento(atual);
+      avisarSync([
+        `⚠️ A memória deste aparelho está enchendo: a viagem já ocupa ~${mb(r.tamanho)} MB`
+        + (resumo.qtdPendentesEnvio && online
+          ? `, com ${resumo.qtdPendentesEnvio} foto(s) de canhoto ainda dentro dos dados. Conecte-se para elas subirem ao servidor e liberarem espaço.`
+          : '. Faça um backup em Configurações e feche a viagem ao terminar para liberar espaço.'),
+      ]);
+    }
+  }, [S, empresaId, avisarSync, online]);
 
-  const puxar = useCallback(async (substituir = false) => {
+  const puxar = useCallback(async (modo: 'mesclar' | 'reverter-nao-autorizado' = 'mesclar') => {
     if (!online || !supabase || !empresaId) return;
     if (!navigator.onLine) { setStatus('sem-sinal'); setCarregado(true); return; }
     try {
@@ -72,10 +164,29 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
       if (data?.dados) {
         const remoto = migrar(data.dados);
         ultimoRemoto.current = JSON.stringify(remoto);
-        setS((local) => {
-          if (substituir || local.atualizadoEm === 0) return remoto;
-          return mesclar(local, remoto);
-        });
+        if (modo === 'reverter-nao-autorizado') {
+          // avisa com base na cópia atual; a reversão em si usa o estado
+          // mais recente dentro do setS (sem perder bipagem simultânea).
+          // A config volta exatamente como está gravada no banco (sem a
+          // migração preencher padrões), para o reenvio não ser recusado
+          // de novo pelo trigger que compara o JSON da configuração.
+          const configBruta = (data.dados as Estado).config ?? remoto.config;
+          avisarSync(reverterNaoAutorizado(SRef.current, remoto, configBruta).avisos);
+          setS((local) => (local.atualizadoEm === 0 ? remoto : reverterNaoAutorizado(local, remoto, configBruta).estado));
+        } else {
+          // conflitos de viagem fechada/divergente não aparecem no estado
+          // final: recolhe as mensagens da junção e avisa (deduplicado)
+          const mensagens: string[] = [];
+          setS((local) => {
+            if (local.atualizadoEm === 0) return remoto;
+            const r = mesclarComConflitos(local, remoto);
+            for (const c of r.conflitos) {
+              if (c.tipo === 'viagem-fechada' || c.tipo === 'viagens-divergentes') mensagens.push(c.mensagem);
+            }
+            return r.estado;
+          });
+          queueMicrotask(() => avisarSync(mensagens));
+        }
       } else {
         // empresa nova: começa a viagem com o nome da empresa
         setS((local) => (local.atualizadoEm === 0 && nomeEmpresa
@@ -88,7 +199,7 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
       setStatus(navigator.onLine ? 'erro' : 'sem-sinal');
       setErro(e instanceof Error ? e.message : String(e));
     }
-  }, [online, empresaId, nomeEmpresa]);
+  }, [online, empresaId, nomeEmpresa, avisarSync]);
 
   const enviar = useCallback(async () => {
     if (!online || !supabase || !empresaId || enviando.current) return;
@@ -107,9 +218,13 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
       if (/configura|fechar a viagem/i.test(msg)) {
-        // o banco recusou uma alteração que este papel não pode fazer: volta para a versão do banco
+        // o banco recusou uma alteração que este papel não pode fazer:
+        // reverte só essa parte e mantém o trabalho offline (antes, a cópia
+        // local inteira era substituída pela do banco e o trabalho sumia).
+        // O estado resultante difere do banco, então o efeito de envio
+        // reenvia o restante automaticamente.
         setErro(msg);
-        await puxar(true);
+        await puxar('reverter-nao-autorizado');
       } else {
         setErro(/fetch|network/i.test(msg) ? null : msg);
         setStatus(navigator.onLine ? 'erro' : 'sem-sinal');
@@ -119,6 +234,44 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
     }
   }, [online, empresaId, puxar]);
 
+  /** Sobe fotos de canhoto pendentes e tira os data URLs do JSON.
+      Sem bucket (migração pendente) ou sem sinal, as fotos ficam no JSON
+      como antes e a tentativa se repete com espera — nada se perde. */
+  const enviarFotos = useCallback(async (forcar = false) => {
+    if (!online || !supabase || !empresaId || enviandoFotos.current) return;
+    // foto que já tem arquivo no Storage não precisa continuar no JSON
+    const enxuto = removerFotosJaEnviadas(SRef.current);
+    if (enxuto !== SRef.current) {
+      setS((s) => carimbarAlteracoes(s, removerFotosJaEnviadas(s), aparelho));
+    }
+    if (!navigator.onLine) return;
+    if (!forcar && Date.now() < proximaTentativaFotos.current) return;
+    if (!fotosPendentes(SRef.current).length) return;
+    enviandoFotos.current = true;
+    try {
+      const r = await enviarFotosPendentes(supabase, empresaId, SRef.current);
+      if (r.enviadas.length) {
+        setS((s) => carimbarAlteracoes(
+          s,
+          r.enviadas.reduce((acc, e) => aplicarFotoEnviada(acc, e.cargaId, e.fotoRef), s),
+          aparelho,
+        ));
+      }
+      if (r.falhas) {
+        proximaTentativaFotos.current = Date.now() + 5 * 60_000;
+        if (!avisouFotos.current) {
+          avisouFotos.current = true;
+          avisarSync([
+            '📷 As fotos de canhoto ainda estão guardadas dentro dos dados da viagem (o armazenamento de fotos '
+            + 'do servidor não respondeu — pode ser a migração pendente). Nada se perdeu; o envio é tentado de novo automaticamente.',
+          ]);
+        }
+      }
+    } finally {
+      enviandoFotos.current = false;
+    }
+  }, [online, empresaId, avisarSync, aparelho]);
+
   // primeira carga + tempo real + volta do sinal
   useEffect(() => {
     if (!online || !supabase || !empresaId) return;
@@ -127,13 +280,13 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
       .channel(`viagem-${empresaId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'viagem_estado', filter: `empresa_id=eq.${empresaId}` }, () => { puxar(); })
       .subscribe();
-    const aoVoltar = () => { puxar().then(enviar); };
+    const aoVoltar = () => { puxar().then(enviar).then(() => enviarFotos(true)); };
     const aoSair = () => setStatus('sem-sinal');
     const aoFocar = () => { if (document.visibilityState === 'visible') puxar(); };
     window.addEventListener('online', aoVoltar);
     window.addEventListener('offline', aoSair);
     document.addEventListener('visibilitychange', aoFocar);
-    const t = setInterval(() => { if (document.visibilityState === 'visible') enviar(); }, 20000);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') { enviar(); enviarFotos(); } }, 20000);
     return () => {
       supabase!.removeChannel(canal);
       window.removeEventListener('online', aoVoltar);
@@ -141,25 +294,46 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
       document.removeEventListener('visibilitychange', aoFocar);
       clearInterval(t);
     };
-  }, [online, empresaId, puxar, enviar]);
+  }, [online, empresaId, puxar, enviar, enviarFotos]);
 
-  // envia 1 s depois da última mudança
+  // envia 1 s depois da última mudança; fotos sobem logo depois
   useEffect(() => {
     if (!online || !carregado) return;
-    if (JSON.stringify(S) === ultimoRemoto.current) { setStatus('sincronizado'); return; }
+    if (JSON.stringify(S) === ultimoRemoto.current) {
+      setStatus('sincronizado');
+      const tf = setTimeout(() => enviarFotos(), 1500);
+      return () => clearTimeout(tf);
+    }
     setStatus(navigator.onLine ? 'pendente' : 'sem-sinal');
     const t = setTimeout(enviar, 1000);
     return () => clearTimeout(t);
-  }, [S, online, carregado, enviar]);
+  }, [S, online, carregado, enviar, enviarFotos]);
 
-  /** Aplica uma alteração e carimba a hora (base da junção entre aparelhos). */
+  /** Aplica uma alteração carimbando o que mudou (relógio lógico por item
+      e por grupo escalar — base da junção entre aparelhos). */
   const atualizar = useCallback((fn: (s: Estado) => Estado) => {
-    setS((s) => ({ ...fn(s), atualizadoEm: Math.max(Date.now(), s.atualizadoEm + 1) }));
-  }, []);
+    setS((s) => carimbarAlteracoes(s, fn(s), aparelho));
+  }, [aparelho]);
 
   const substituir = useCallback((novo: Estado) => {
-    setS({ ...novo, atualizadoEm: Date.now() });
-  }, []);
+    // restauração de backup / recomeço: configuração e escalares ganham
+    // carimbo novo para valerem na junção; os itens mantêm os carimbos do
+    // backup (item mais novo no banco continua vencendo — ver PR)
+    setS((s) => {
+      const c = avancarRelogio(s.relogio, aparelho);
+      return {
+        ...novo,
+        config: { ...novo.config, atualizadoEm: Math.max(novo.config.atualizadoEm || 0, c.t), relogio: c },
+        carimbos: { combustivel: c, etapa: c, cenario: c, regua: c, viagem: c },
+        relogio: c,
+        atualizadoEm: Math.max(novo.atualizadoEm || 0, c.t),
+      };
+    });
+  }, [aparelho]);
 
-  return { S, atualizar, substituir, status, erro, limparErro: () => setErro(null), carregado, sincronizarAgora: () => puxar().then(enviar) };
+  return {
+    S, atualizar, substituir, status, erro, limparErro: () => setErro(null), carregado,
+    conflitos, avisosSync, limparAvisosSync: () => setAvisosSync([]), armazenamento,
+    sincronizarAgora: () => puxar().then(enviar).then(() => enviarFotos(true)),
+  };
 }

@@ -86,10 +86,26 @@ npm run build   # gera dist/ (com service worker)
 Regras de negócio: `src/lib/domain.ts` (fonte única). Sincronização: `src/lib/store.ts`.
 Telas: `src/ui/`. Sem as variáveis do Supabase, o app roda só em modo demonstração.
 
+## Sincronização offline
+Cada aparelho guarda a viagem localmente e junta as cópias item a item ao
+recuperar o sinal (relógio lógico por volume, passagem, configuração e grupo
+escalar — combustível, etapa, cenário, régua). Trabalho offline não é
+descartado: se o banco recusa uma alteração que o papel não pode fazer (só o
+dono muda configuração e fecha viagem), só essa parte é revertida, com aviso
+na tela. Se a junção estoura a lotação de um trecho ou a capacidade de uma
+zona, o app mostra o conflito (com as últimas vendas/cargas) em vez de
+cancelar ou mover qualquer coisa sozinho.
+Fotos de canhoto sobem para o bucket privado `canhotos` do Supabase Storage
+(`src/lib/fotos.ts`) e saem do JSON da viagem; sem o bucket ou sem sinal,
+ficam no JSON como antes. **Migração pendente de aprovação/aplicação:**
+`supabase/migracao-storage-canhotos.sql` (idempotente; aplicar no SQL Editor).
+
 ## Limites conhecidos
 - Leitura pela câmera usa o leitor nativo do navegador (Chrome no Android). No iPhone,
   use digitação ou leitor Bluetooth.
 - Nível do rio é informado à mão (régua do dia); não há busca automática da cota oficial.
 - Não emite documento fiscal (CT-e/MDF-e) nem cobra por Pix/cartão.
-- Fotos de canhoto ficam comprimidas dentro da viagem; feche as viagens com regularidade
-  para não pesar o celular.
+- Fotos de canhoto ficam comprimidas e, com a migração de Storage aplicada,
+  guardadas como arquivo no servidor (no JSON fica só o caminho). Sem a
+  migração, continuam dentro da viagem: feche as viagens com regularidade
+  para não pesar o celular. Ver a foto já enviada exige sinal.
