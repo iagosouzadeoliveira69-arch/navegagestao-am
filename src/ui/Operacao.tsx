@@ -88,6 +88,8 @@ export function Etiqueta({ S, c }: { S: Estado; c: Carga }) {
 /* ---------- Mapa fluvial da rota (esquemático, funciona offline) ---------- */
 const ROTA_SOLIMOES: { nome: string; lat: number; lon: number }[] = [
   { nome: 'Manaus', lat: -3.12, lon: -60.02 },
+  { nome: 'Anamã', lat: -3.58, lon: -61.40 },
+  { nome: 'Anori', lat: -3.74, lon: -61.66 },
   { nome: 'Codajás', lat: -3.83, lon: -62.06 },
   { nome: 'Coari', lat: -4.08, lon: -63.14 },
   { nome: 'Tefé', lat: -3.35, lon: -64.71 },
@@ -172,6 +174,40 @@ function VelocidadeGps({ S }: { S: Estado }) {
     return () => navigator.geolocation.clearWatch(id);
   }, []);
 
+  const [registro, setRegistro] = useState<{ porto: string; tipo: string; quando: string }[]>(() => {
+    try { return JSON.parse(localStorage.getItem('ng-portos') || '[]'); } catch { return []; }
+  });
+  const [alerta, setAlerta] = useState('');
+  const avisados = useRef<Set<string>>(new Set(registro.map((r) => r.porto + r.tipo)));
+
+  useEffect(() => {
+    if (!pos) return;
+    for (const p of ROTA_SOLIMOES.slice(1)) {
+      const dist = distanciaRetaKm(pos.lat, pos.lon, p.lat, p.lon) * FATOR_RIO;
+      const registrar = (tipo: string, msg: string) => {
+        const chave = p.nome + tipo;
+        if (avisados.current.has(chave)) return;
+        avisados.current.add(chave);
+        const item = { porto: p.nome, tipo, quando: new Date().toLocaleString('pt-BR') };
+        setRegistro((r) => { const novo = [...r, item]; localStorage.setItem('ng-portos', JSON.stringify(novo)); return novo; });
+        setAlerta(msg);
+        try { navigator.vibrate?.([200, 100, 200]); } catch { /* sem vibração */ }
+        if ('Notification' in window && Notification.permission === 'granted') {
+          try { new Notification('NavegaGestão AM', { body: msg }); } catch { /* notificação indisponível */ }
+        }
+      };
+      if (dist <= 15 && dist > 3) registrar('aproximando', `⚓ Aproximando de ${p.nome} — faltam ~${Math.round(dist)} km.`);
+      if (dist <= 3) registrar('atracou/passou', `⚓ ${p.nome}: embarcação no porto (atracou ou passou em frente).`);
+    }
+  }, [pos]);
+
+  const ativarNotificacoes = async () => {
+    if ('Notification' in window) {
+      const r = await Notification.requestPermission();
+      setAlerta(r === 'granted' ? '🔔 Notificações ativadas: você será avisado ao aproximar de cada porto.' : 'Notificações não permitidas — os avisos aparecem aqui no app e com vibração.');
+    } else setAlerta('Este aparelho não suporta notificação do navegador — os avisos aparecem aqui no app e com vibração.');
+  };
+
   const v = vel != null && vel > 0.5 ? vel : manual;
   const usandoGps = vel != null && vel > 0.5;
   return (
@@ -187,6 +223,21 @@ function VelocidadeGps({ S }: { S: Estado }) {
         <input type="range" min={5} max={30} step={0.5} value={manual} onChange={(e) => setManual(Number(e.target.value))} />
       </div>
       <MapaFluvial pos={pos} vel={v} />
+      {alerta && <div className="alert alert-ok" style={{ marginBottom: 10 }}>{alerta}</div>}
+      <div className="vs" style={{ marginBottom: 10 }}>
+        <button className="btn btn-primario" onClick={ativarNotificacoes}>🔔 Ativar aviso de porto no celular</button>
+        <span className="hint">Avisa a ~15 km de cada município e registra a passagem/atracagem com horário.</span>
+      </div>
+      {registro.length > 0 && (
+        <div style={{ marginBottom: 12 }}>
+          <h4 style={{ margin: '4px 0 8px', color: 'var(--navy)' }}>⚓ Portos da jornada ({registro.filter((r) => r.tipo === 'atracou/passou').length} passados/atracados)</h4>
+          {registro.map((r, i) => (
+            <div key={i} className="vs" style={{ padding: '4px 0', borderBottom: '1px dashed #e3ebf3' }}>
+              <span>{r.tipo === 'aproximando' ? '🟠' : '🟢'} <b>{r.porto}</b> — {r.tipo}</span><span className="hint">{r.quando}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="tabela-rolagem">
         <table>
           <thead><tr><th>Destino</th><th>Distância restante*</th><th>Tempo estimado</th><th>Chegada prevista</th></tr></thead>
