@@ -20,11 +20,31 @@
 --   4. perfis: cada um lê o próprio perfil; só o dono lê a equipe inteira
 --      (e-mails dos colegas deixam de ficar expostos a qualquer membro).
 --
+-- Tolerância a objetos antigos ausentes: no banco ao vivo a tabela legada
+-- public.viagens não existe, e `drop policy if exists ... on <tabela>`
+-- falha com 42P01 quando a TABELA não existe (o "if exists" cobre só a
+-- policy). Por isso todo drop abaixo é protegido por to_regclass: se a
+-- tabela não existir, o comando é pulado sem erro e o efeito final é o
+-- mesmo. A migração continua idempotente.
+--
 -- Limitação conhecida (próxima etapa, se a equipe crescer): o estado segue
 -- sendo um documento JSON único. A trigger impede alterar SEÇÕES de outro
 -- papel, mas dentro da própria seção (ex.: cargas para o conferente) não há
 -- regra por item. A evolução é separar cargas/passagens em tabelas com RLS
 -- por linha; ver docs/SEGURANCA-LOTE-A.md.
+
+-- ---------- 0. Limpeza de policies legadas (só se as tabelas existirem) ----------
+-- Policy de escrita antiga/permissiva, de versões anteriores do esquema.
+-- No banco ao vivo public.viagens não existe; sem a proteção abaixo o
+-- drop falharia com 42P01 e abortaria o restante da migração.
+do $$ begin
+  if to_regclass('public.viagens') is not null then
+    execute 'drop policy if exists viagens_escrita on public.viagens';
+  end if;
+  if to_regclass('public.viagem_estado') is not null then
+    execute 'drop policy if exists viagem_estado_escrita on public.viagem_estado';
+  end if;
+end $$;
 
 -- ---------- 1+2. Validação de forma e proteção por papel ----------
 create or replace function validar_viagem_estado(p_dados jsonb) returns void
@@ -139,9 +159,13 @@ begin
   return new;
 end $$;
 
-drop trigger if exists viagem_estado_protecao on viagem_estado;
-create trigger viagem_estado_protecao before insert or update on viagem_estado
-  for each row execute function proteger_viagem_estado();
+do $$ begin
+  if to_regclass('public.viagem_estado') is not null then
+    execute 'drop trigger if exists viagem_estado_protecao on public.viagem_estado';
+    execute 'create trigger viagem_estado_protecao before insert or update on public.viagem_estado '
+         || 'for each row execute function proteger_viagem_estado()';
+  end if;
+end $$;
 
 revoke all on function validar_viagem_estado(jsonb) from public, anon, authenticated;
 revoke all on function proteger_viagem_estado() from public, anon, authenticated;
@@ -220,6 +244,10 @@ revoke all on function rastrear(text) from public;
 grant execute on function rastrear(text) to anon, authenticated;
 
 -- ---------- 4. Perfis: e-mail só para o próprio dono e para o dono ----------
-drop policy if exists perfis_leitura on perfis;
-create policy perfis_leitura on perfis for select to authenticated
-  using (id = auth.uid() or (empresa_id = minha_empresa() and meu_papel() = 'dono'));
+do $$ begin
+  if to_regclass('public.perfis') is not null then
+    execute 'drop policy if exists perfis_leitura on public.perfis';
+    execute 'create policy perfis_leitura on public.perfis for select to authenticated '
+         || 'using (id = auth.uid() or (empresa_id = minha_empresa() and meu_papel() = ''dono''))';
+  end if;
+end $$;
