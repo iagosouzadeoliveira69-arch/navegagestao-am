@@ -109,18 +109,29 @@ const faixa = caixa('Linha d’água','Calado de projeto: 2,961 m. Na seca, cada
 
 // Porões de carga (dentro do casco) — 100% ocupados
 const poroes = [
-  ['Porão de carga 04 (popa)','Carga geral embarcada pela lateral, descendo por calha. No NavegaGestão, cada lote ganha etiqueta e posição LIFO para sair na ordem das paradas.',100,-27],
-  ['Porão de carga 03','Carga geral. Hoje a identificação é manuscrita no saco; com etiqueta de lote, a conferência vira uma bipagem por lote.',100,-13],
-  ['Porão de carga 02 + bagageiro','Bagageiro dos passageiros e carga. Mala etiquetada libera o corredor do redário e acaba com o extravio sem prova.',100,1],
-  ['Câmara fria','Perecíveis e congelados. Temperatura e porta aberta viram registro no sistema, com alerta para a tripulação.',85,10],
-  ['Porão de carga 01 (proa)','Último a carregar, primeiro a sair nas paradas de destino mais distante — a lógica LIFO desenhada no sistema.',100,20],
+  ['Porão 04 (popa) — destino mais distante','MERCADORIAS: sacas de cimento e fardos para Benjamin Constant e Tabatinga (últimas paradas, entram primeiro no fundo). Ordem LIFO: só sai no fim da rota, sem remexer os outros porões.',100,-27],
+  ['Porão 03 — destinos intermediários','MERCADORIAS: material de construção, caixas e eletrodomésticos para Tefé e Fonte Boa. Etiqueta de lote por destino, bipagem única no embarque e na entrega.',100,-13],
+  ['Porão 02 + bagageiro — primeiras paradas','MERCADORIAS: encomendas e bebidas para Coari e Codajás (saem primeiro, ficam na boca do porão) + bagageiro etiquetado dos passageiros, liberando o corredor do redário.',100,1],
+  ['Câmara fria — perecíveis','MERCADORIAS: congelados, hortifruti e medicamentos refrigerados, separados por destino em prateleiras identificadas. Temperatura registrada no sistema.',85,10],
+  ['Porão 01 (proa) — carga pesada e veículos leves','MERCADORIAS: peças, motores e carga pesada de proa para balancear a embarcação; motos amarradas e identificadas por placa/dono.',100,20],
 ];
 for (const [n,d,o,x] of poroes)
   caixa(n,d,o, x,1.7,0, 11.5,2.9,13.6, n.includes('fria')?0x7dd3fc:0xe0523d,.92);
 texto('PORÕES DE CARGA · 100%', -6, 5.4, 0, .95);
+// Lotes organizados por destino dentro de cada porão (visual da operação)
+const lotes = [
+  ['Cimento BC/TBT', -29.5, 0x94a3b8], ['Arroz/açúcar BC', -24.5, 0xfacc15],
+  ['Construção Tefé', -15.5, 0xfb923c], ['Eletro Tefé', -10.5, 0x38bdf8],
+  ['Encomendas Coari', -1.5, 0x4ade80], ['Bebidas Coari', 3.5, 0xf472b6],
+  ['Congelados', 10, 0xbae6fd], ['Peças/motores', 20, 0xa78bfa],
+];
+for (const [nome, x, cor] of lotes){
+  caixa('Lote: ' + nome, 'Lote organizado por destino, com etiqueta e posição registrada no NavegaGestão. Bipagem única no embarque e baixa com foto na entrega.', 100, x, 2.1, 0, 4.2, 2.2, 11.5, cor, .95);
+  texto(nome.toUpperCase(), x, 4.1, 0, .52);
+}
 
 // Convés principal / carga no convés
-caixa('Convés principal — carga e veículos','Gerador, botijões, tintas, motos, carros e caixas lado a lado (observado em 15/12). Zoneamento por destino e risco é a melhoria desenhada no NavegaGestão.',100, 8,4.3,0, 52,1.6,14.6, 0xd97706,.9);
+caixa('Convés principal — carga e veículos','MERCADORIAS NO CONVÉS, POR ZONA: proa = carros e motos amarrados; meio = gerador, botijões de gás e tintas (área ventilada, longe de passageiro); popa = caixas e engradados por destino, com corredor livre de circulação.',100, 8,4.3,0, 52,1.6,14.6, 0xd97706,.9);
 texto('CONVÉS DE CARGA', 14, 6.6, 0, .8);
 
 // Redário passadiço (~80%) — 315 redes + 4 camarote
