@@ -2,9 +2,9 @@
    Guarda TODOS os arquivos do app na primeira visita, para abrir sem sinal
    no rio. Dados do banco (Supabase) não passam por aqui: o app guarda a
    viagem no aparelho e sincroniza quando o sinal volta. */
-const VERSAO = '47fe9caf82';
+const VERSAO = 'c76109f4cb';
 const CACHE = 'navegagestao-' + VERSAO;
-const ARQUIVOS = ["./","./index.html","./assets/index-4iueOQoW.js","./assets/index-aYNzaHXB.css","./favicon.svg","./icon-192.png","./icon-512.png","./icons.svg","./manifest.webmanifest","./modelo3d.html","./vendor/OrbitControls.js","./vendor/three.module.min.js"];
+const ARQUIVOS = ["./","./index.html","./assets/index-xft8LWxG.js","./assets/index-aYNzaHXB.css","./favicon.svg","./icon-192.png","./icon-512.png","./icons.svg","./manifest.webmanifest","./modelo3d.html","./vendor/OrbitControls.js","./vendor/three.module.min.js"];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
