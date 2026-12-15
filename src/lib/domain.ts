@@ -260,12 +260,60 @@ export const podeVerFinanceiro = (p: Papel) => podeVer(p, 'dre');
 
 /* ---------- Identificadores ---------- */
 const ALFA = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // sem 0/O/1/I para não confundir
-export function novoCodigo(prefixo = 'NG', tam = 6) {
+export function novoCodigo(prefixo = 'NG', tam = 10) {
   let s = '';
   const r = new Uint32Array(tam);
   crypto.getRandomValues(r);
   for (let i = 0; i < tam; i++) s += ALFA[r[i] % ALFA.length];
   return `${prefixo}-${s}`;
+}
+
+/** Código novo que não colide com os já usados nesta empresa/viagem.
+    Cargas usam 10 caracteres (32^10 combinações): o rastreio público não
+    depende de código curto adivinhável nem colide entre transportadoras. */
+export function novoCodigoUnico(prefixo: string, existentes: Iterable<string>, tam = 10): string {
+  const usados = new Set([...existentes].map((x) => x.toUpperCase()));
+  for (let tentativa = 0; tentativa < 100; tentativa++) {
+    const cod = novoCodigo(prefixo, tam);
+    if (!usados.has(cod)) return cod;
+  }
+  throw new Error('Não foi possível gerar um código único. Tente de novo.');
+}
+
+/* ---------- Segurança por seção do estado (espelho da trigger no banco) ----------
+   O estado da viagem é um documento JSON único; o banco (schema.sql /
+   migracao-seguranca.sql) barra, por papel, a alteração de cada seção.
+   Esta tabela é a mesma regra no cliente, para teste e documentação. */
+export const SECOES_ESTADO = [
+  'versao', 'viagemId', 'viagemNome', 'saida', 'etapa', 'cenario', 'reguaHoje',
+  'combustivel', 'cargas', 'passagens', 'historico', 'config', 'atualizadoEm',
+] as const;
+export type SecaoEstado = (typeof SECOES_ESTADO)[number];
+const PAPEIS_POR_SECAO: Record<SecaoEstado, Papel[]> = {
+  versao: ['dono'],
+  viagemId: ['dono'],
+  viagemNome: ['dono', 'comandante'],
+  saida: ['dono', 'comandante'],
+  etapa: ['dono', 'comandante'],
+  cenario: ['dono', 'comandante'],
+  reguaHoje: ['dono', 'comandante'],
+  combustivel: ['dono', 'comandante'],
+  cargas: ['dono', 'conferente', 'bilheteiro'],
+  passagens: ['dono', 'bilheteiro'],
+  historico: ['dono'],
+  config: ['dono'],
+  atualizadoEm: ['dono', 'comandante', 'conferente', 'bilheteiro'],
+};
+export const podeAlterarSecao = (papel: Papel, secao: string): boolean =>
+  (PAPEIS_POR_SECAO[secao as SecaoEstado] ?? ['dono']).includes(papel);
+
+/** Seções de topo que mudaram entre duas cópias do estado (inclui chaves
+    desconhecidas, que só o dono pode introduzir/alterar). */
+export function secoesAlteradas(a: Estado, b: Estado): string[] {
+  const ra = a as unknown as Record<string, unknown>;
+  const rb = b as unknown as Record<string, unknown>;
+  const chaves = new Set([...Object.keys(ra), ...Object.keys(rb)]);
+  return [...chaves].filter((k) => JSON.stringify(ra[k]) !== JSON.stringify(rb[k]));
 }
 
 /* ---------- Configuração padrão e dados de exemplo ---------- */
@@ -381,8 +429,70 @@ export function seed(): Estado {
 
 /* ---------- Migração de dados antigos (v2 → v3) ---------- */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+const CENARIOS: Cenario[] = ['cheia', 'vazante', 'seca'];
+const STATUS_CARGAS: StatusVolume[] = ['porto', 'embarcado', 'entregue', 'ocorrencia'];
+const STATUS_PASSAGENS = ['vendida', 'embarcado', 'desembarcado', 'cancelada'];
+const ehNumero = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const ehTexto = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+/** Teto do documento da viagem (fotos de canhoto incluídas). O banco impõe
+    o mesmo limite na trigger; aqui ele evita enviar/gravar estado absurdo. */
+export const TAMANHO_MAX_ESTADO = 10_000_000;
+
+/** Erros de forma do estado (vazio = válido). Estado inválido NUNCA vira
+    demonstração: quem chama decide (manter a cópia local, recusar backup…). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function errosDoEstado(raw: any): string[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return ['estado não é um objeto'];
+  const erros: string[] = [];
+  try {
+    if (JSON.stringify(raw).length > TAMANHO_MAX_ESTADO) erros.push('estado maior que o limite de 10 MB');
+  } catch { erros.push('estado não é serializável'); }
+  if (raw.versao !== undefined && raw.versao !== 2 && raw.versao !== 3) erros.push(`versão desconhecida: ${String(raw.versao)}`);
+  if (!Array.isArray(raw.cargas)) erros.push('cargas não é uma lista');
+  else {
+    const ids = new Set<string>();
+    for (const c of raw.cargas) {
+      if (!c || typeof c !== 'object' || !ehTexto(c.id) || !ehTexto(c.nome) || !ehTexto(c.destino)
+        || !ehNumero(c.peso) || c.peso < 0 || !ehNumero(c.m3) || c.m3 < 0
+        || !STATUS_CARGAS.includes(c.status)) { erros.push('carga em formato inválido'); break; }
+      const id = c.id.toUpperCase();
+      if (ids.has(id)) { erros.push(`código de carga duplicado: ${c.id}`); break; }
+      ids.add(id);
+    }
+  }
+  if (raw.versao === 3) {
+    if (!ehTexto(raw.viagemId)) erros.push('viagemId inválido');
+    if (!ehTexto(raw.viagemNome)) erros.push('viagemNome inválido');
+    if (!Number.isInteger(raw.etapa) || raw.etapa < 0 || raw.etapa > 4) erros.push('etapa inválida');
+    if (!CENARIOS.includes(raw.cenario)) erros.push('cenário inválido');
+    if (raw.saida !== null && raw.saida !== undefined && typeof raw.saida !== 'string') erros.push('saída inválida');
+    if (raw.reguaHoje !== null && raw.reguaHoje !== undefined && !ehNumero(raw.reguaHoje)) erros.push('régua inválida');
+    if (!ehNumero(raw.atualizadoEm) || raw.atualizadoEm < 0) erros.push('atualizadoEm inválido');
+    if (!raw.config || typeof raw.config !== 'object' || Array.isArray(raw.config)) erros.push('config inválida');
+    else if (raw.config.destinos !== undefined && !Array.isArray(raw.config.destinos)) erros.push('destinos da config inválidos');
+    if (raw.combustivel !== undefined && (!raw.combustivel || typeof raw.combustivel !== 'object')) erros.push('combustível inválido');
+    if (!Array.isArray(raw.passagens)) erros.push('passagens não é uma lista');
+    else if (raw.passagens.some((p: any) => !p || typeof p !== 'object' || !ehTexto(p.id) || !ehTexto(p.nome)
+      || !ehTexto(p.origem) || !ehTexto(p.destino) || !ehNumero(p.valor) || p.valor < 0
+      || !STATUS_PASSAGENS.includes(p.status))) erros.push('passagem em formato inválido');
+    if (!Array.isArray(raw.historico)) erros.push('histórico não é uma lista');
+    else if (raw.historico.some((h: any) => !h || typeof h !== 'object' || !ehTexto(h.id))) erros.push('histórico em formato inválido');
+  }
+  return erros;
+}
+
+/** Estado migrado e válido, ou null se o formato não presta. Use para dados
+    vindos do banco/backup: inválido não substitui a cópia boa nem vira seed. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function estadoValido(raw: any): Estado | null {
+  return errosDoEstado(raw).length ? null : migrar(raw);
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function migrar(raw: any): Estado {
-  if (!raw || typeof raw !== 'object') return seed();
+  // Inválido vira estado VAZIO (nunca a demonstração): seed() só entra pelo
+  // modo demonstração explícito, não por dado corrompido de empresa real.
+  if (errosDoEstado(raw).length) return estadoVazio();
   if (raw.versao === 3) {
     const padrao = configPadrao();
     const cfgBruta = raw.config

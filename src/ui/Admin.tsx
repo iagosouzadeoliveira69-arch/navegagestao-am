@@ -338,7 +338,9 @@ export function Equipe(p: ModProps & { perfilId: string | null }) {
     if (!supabase) return;
     setCarregando(true);
     try {
-      const m = await supabase.from('perfis').select('*').order('criado_em');
+      // Só o dono chega nesta tela e, após a migração de segurança, só ele lê
+      // a equipe inteira (e-mails incluídos); os demais só leem o próprio perfil.
+      const m = await supabase.from('perfis').select('id,empresa_id,nome,email,papel,ativo').order('criado_em');
       if (m.error) throw m.error;
       setMembros(m.data as Perfil[]);
       // expira_em/revogado_em chegam com a migração de convites; sem ela, lê o formato antigo
@@ -449,7 +451,7 @@ interface ResultadoRastreio { codigo: string; mercadoria: string; destino: strin
 
 export function Rastreio({ S, inicial }: { S: Estado | null; inicial?: string }) {
   const [cod, setCod] = useState(inicial ?? '');
-  const [res, setRes] = useState<ResultadoRastreio | null | 'nada'>(null);
+  const [res, setRes] = useState<ResultadoRastreio | null | 'nada' | 'limite'>(null);
   const [buscando, setBuscando] = useState(false);
 
   const buscar = useCallback(async (codigo: string) => {
@@ -466,25 +468,27 @@ export function Rastreio({ S, inicial }: { S: Estado | null; inicial?: string })
       if (local && S) {
         setRes({ codigo: local.id, mercadoria: local.nome, destino: local.destino, status: local.status, empresa: S.config.empresa, recebido_por: local.canhoto?.recebidoPor.split(' ')[0] ?? null, entregue_em: local.canhoto?.quando ?? null, viagem: S.viagemNome, saida: S.saida });
       } else setRes('nada');
-    } catch {
-      setRes('nada');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
+      setRes(/muitas tentativas/i.test(msg) ? 'limite' : 'nada');
     } finally { setBuscando(false); }
   }, [S]);
 
   useEffect(() => { if (inicial) buscar(inicial); }, [inicial, buscar]);
 
-  const chegada = res && res !== 'nada' && res.saida && S ? previsoes({ ...S, saida: res.saida }).find((x) => x.destino === res.destino) : null;
+  const chegada = res && res !== 'nada' && res !== 'limite' && res.saida && S ? previsoes({ ...S, saida: res.saida }).find((x) => x.destino === res.destino) : null;
 
   return (
     <section className="module active">
-      <Cabecalho titulo="Rastrear encomenda">Digite o código da etiqueta (ex.: NG-7K2P9Q). O cliente também pode rastrear pelo link, sem login.</Cabecalho>
+      <Cabecalho titulo="Rastrear encomenda">Digite o código da etiqueta (ex.: NG-7K2P9Q4X8M). O cliente também pode rastrear pelo link, sem login.</Cabecalho>
       <div className="card">
         <div style={{ display: 'flex', gap: 8 }}>
           <input className="scan-input" value={cod} onChange={(e) => setCod(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') buscar(cod); }} placeholder="Código da etiqueta" />
           <button className="btn btn-primario" onClick={() => buscar(cod)}>{buscando ? '...' : 'Rastrear'}</button>
         </div>
         {res === 'nada' && <div className="alert alert-warn" style={{ marginTop: 12 }}>Código não encontrado na viagem atual. Confira as letras e números da etiqueta.</div>}
-        {res && res !== 'nada' && (
+        {res === 'limite' && <div className="alert alert-warn" style={{ marginTop: 12 }}>Muitas tentativas de rastreio seguidas. Aguarde um minuto e tente de novo.</div>}
+        {res && res !== 'nada' && res !== 'limite' && (
           <div style={{ marginTop: 14 }}>
             <div className="kpi-label">{res.empresa}{res.viagem ? ` · ${res.viagem}` : ''}</div>
             <div className="kpi-value" style={{ fontSize: 26 }}>{STATUS_LABEL[res.status] ?? res.status}</div>

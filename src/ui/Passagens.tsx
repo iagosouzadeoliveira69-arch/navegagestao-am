@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  corDestino, fmtBRL, fmtNum, lotacaoTrechos, novoCodigo, paradas, passagensAtivas, precoPassagem,
+  corDestino, fmtBRL, fmtNum, lotacaoTrechos, novoCodigoUnico, paradas, passagensAtivas, precoPassagem,
   previsoes, fmtDataHora, receitaPassagens, vagasEntre,
   type Passagem, type TipoPassagem,
 } from '../lib/domain';
@@ -28,7 +28,7 @@ export function Passagens(p: ModProps) {
     if (!form.nome.trim()) { p.avisar('Informe o nome do passageiro.', 'bad'); return; }
     if (vagas <= 0) { p.avisar('Sem vagas em algum trecho deste percurso. Não venda acima da lotação.', 'bad'); return; }
     const nova: Passagem = {
-      id: novoCodigo('PS', 5), nome: form.nome.trim(), documento: form.documento.trim() || undefined,
+      id: novoCodigoUnico('PS', S.passagens.map((x) => x.id), 8), nome: form.nome.trim(), documento: form.documento.trim() || undefined,
       origem: form.origem, destino: form.destino, tipo: form.tipo, valor: preco, status: 'vendida',
       vendidoPor: p.usuario, atualizadoEm: agora(),
     };

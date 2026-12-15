@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  assinaturaConflito, avancarRelogio, carimbarAlteracoes, detectarConflitos, estadoVazio,
-  mesclarComConflitos, migrar, novoCodigo, reverterNaoAutorizado, seed, type ConflitoSync, type Estado,
+  assinaturaConflito, avancarRelogio, carimbarAlteracoes, detectarConflitos, errosDoEstado,
+  estadoValido, estadoVazio, mesclarComConflitos, novoCodigo, reverterNaoAutorizado, seed,
+  type ConflitoSync, type Estado,
 } from './domain';
 import {
   aplicarFotoEnviada, AVISO_ARMAZENAMENTO, enviarFotosPendentes, fotosPendentes,
@@ -46,7 +47,7 @@ function idAparelho(): string {
 function lerLocal(empresaId: string | null): Estado | null {
   try {
     const raw = localStorage.getItem(chaveLocal(empresaId));
-    if (raw) return migrar(JSON.parse(raw));
+    if (raw) return estadoValido(JSON.parse(raw)); // inválido: null (demo cai no seed; conta real, no vazio)
   } catch { /* dados corrompidos: começa do zero */ }
   return null;
 }
@@ -77,6 +78,7 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
   const [armazenamento, setArmazenamento] = useState<ResumoArmazenamento | null>(null);
   const [carregado, setCarregado] = useState(!online);
   const ultimoRemoto = useRef<string>(''); // JSON da última versão igual à do banco
+  const remotoInvalido = useRef(false); // banco com formato inválido: não sobrescrever sem restauração explícita
   const enviando = useRef(false);
   const enviandoFotos = useRef(false);
   const proximaTentativaFotos = useRef(0);
@@ -162,7 +164,18 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
       const { data, error } = await supabase.from('viagem_estado').select('dados').eq('empresa_id', empresaId).maybeSingle();
       if (error) throw error;
       if (data?.dados) {
-        const remoto = migrar(data.dados);
+        const remoto = estadoValido(data.dados);
+        if (!remoto) {
+          // Não substitui a cópia local nem vira demonstração; e bloqueia o
+          // envio automático para não apagar o que está no banco sem o dono
+          // restaurar um backup válido (substituir libera o bloqueio).
+          remotoInvalido.current = true;
+          setErro('Os dados da viagem no banco estão em formato inválido e não foram substituídos. Restaure um backup válido em Configurações ou fale com o dono.');
+          setStatus('erro');
+          setCarregado(true);
+          return;
+        }
+        remotoInvalido.current = false;
         ultimoRemoto.current = JSON.stringify(remoto);
         if (modo === 'reverter-nao-autorizado') {
           // avisa com base na cópia atual; a reversão em si usa o estado
@@ -203,7 +216,10 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
 
   const enviar = useCallback(async () => {
     if (!online || !supabase || !empresaId || enviando.current) return;
+    if (remotoInvalido.current) { setStatus('erro'); return; }
     const atual = SRef.current;
+    const erros = errosDoEstado(atual);
+    if (erros.length) { setErro(`Estado local inválido, não enviado: ${erros[0]}`); setStatus('erro'); return; }
     const json = JSON.stringify(atual);
     if (json === ultimoRemoto.current) { setStatus('sincronizado'); return; }
     if (!navigator.onLine) { setStatus('sem-sinal'); return; }
@@ -217,7 +233,7 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
       setStatus(JSON.stringify(SRef.current) === json ? 'sincronizado' : 'pendente');
     } catch (e) {
       const msg = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
-      if (/configura|fechar a viagem/i.test(msg)) {
+      if (/configura|fechar a viagem|papel|permiss/i.test(msg)) {
         // o banco recusou uma alteração que este papel não pode fazer:
         // reverte só essa parte e mantém o trabalho offline (antes, a cópia
         // local inteira era substituída pela do banco e o trabalho sumia).
@@ -316,6 +332,7 @@ export function useEstado(empresaId: string | null, nomeEmpresa?: string | null)
   }, [aparelho]);
 
   const substituir = useCallback((novo: Estado) => {
+    remotoInvalido.current = false; // restauração explícita do dono/demo
     // restauração de backup / recomeço: configuração e escalares ganham
     // carimbo novo para valerem na junção; os itens mantêm os carimbos do
     // backup (item mais novo no banco continua vencendo — ver PR)

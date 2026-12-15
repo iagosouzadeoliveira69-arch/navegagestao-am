@@ -2,6 +2,7 @@
    Extrai emitente, destinatário, itens e os volumes do transporte (<vol>)
    para criar os lotes automaticamente, sem digitação e sem certificado.
 
+
    Peso por item (Lote C), nesta ordem de confiança:
    1. unidade de peso da nota (uCom KG/G/T): a quantidade JÁ é o peso —
       item "ARROZ 50KG" vendido em KG com qCom 5.000 pesa 5.000 kg,
@@ -16,7 +17,7 @@
       "conferir" — nada de inventar 1 kg / 0,01 m³ em silêncio. */
 
 import {
-  avaliarQuantidadeLote, novoCodigo, produtoPadraoParaItem,
+  avaliarQuantidadeLote, novoCodigoUnico, produtoPadraoParaItem,
   type Carga, type ProdutoPadrao,
 } from './domain';
 
@@ -267,7 +268,9 @@ export function lotesDaNota(
   agoraMs = Date.now(),
   catalogo?: ProdutoPadrao[],
   limiteQuantidadeConfig?: number,
+  existentes: Iterable<string> = [],
 ): Carga[] {
+  const usados = new Set(existentes);
   const chave = nota.chave.replace(/\D/g, '');
   return nota.itens.map((i) => {
     const padrao = produtoPadraoParaItem(i.nome, catalogo);
@@ -293,7 +296,7 @@ export function lotesDaNota(
     });
     if (absurda.nivel !== 'ok') motivos.push(`Quantidade da nota acima do teto usual: ${absurda.motivos[0]}`);
     return {
-      id: novoCodigo('NG'),
+      id: (() => { const id = novoCodigoUnico('NG', usados); usados.add(id); return id; })(),
       nome: i.nome,
       destino,
       recebedor: nota.destinatario || `Retirada no porto — ${destino}`,

@@ -4,7 +4,7 @@ import {
   avaliarEstufagem, avaliarQuantidadeLote, calcDRE, capZonaM3, cargasAtivas, catalogoProdutos, cenarioAtual,
   consumoLh, consumoReal, corDestino, cubagemTotal, destino, dividirLote, embarcadas, entregarQuantidade,
   fmtBRL, fmtDataHora, fmtNum, horasViagem, limiteKg, lotacaoTrechos, nomesDestinos, ocorrenciaQuantidade,
-  destinoDaNota, notaJaImportada, novoCodigo, pesoRealT, podeVerFinanceiro, previsoes, produtoPadraoParaItem,
+  destinoDaNota, notaJaImportada, novoCodigoUnico, pesoRealT, podeVerFinanceiro, previsoes, produtoPadraoParaItem,
   sugerirZona, valorFreteCarga,
   type Canhoto, type Carga, type Estado, type TipoCarga,
 } from '../lib/domain';
@@ -305,7 +305,7 @@ export function Recebimento(p: ModProps) {
       setAviso({ t: 'Há item da nota com quantidade acima do teto usual. Confira no quadro da nota e confirme se não é erro da nota/digitação.', tipo: 'warn' });
       return;
     }
-    const novas = lotesDaNota(nota, form.destino, agora(), catalogo, S.config.limiteQuantidadeLote);
+    const novas = lotesDaNota(nota, form.destino, agora(), catalogo, S.config.limiteQuantidadeLote, S.cargas.map((c) => c.id));
     if (!nota.destinatario && form.recebedor.trim()) novas.forEach((c) => { c.recebedor = form.recebedor.trim(); });
     p.atualizar((s) => ({ ...s, cargas: [...s.cargas, ...novas] }));
     setEtiqueta(novas[0] ?? null);
@@ -328,7 +328,7 @@ export function Recebimento(p: ModProps) {
       return;
     }
     const nova: Carga = {
-      id: novoCodigo('NG'),
+      id: novoCodigoUnico('NG', S.cargas.map((c) => c.id)),
       nome: prod.id === 'outro' ? (form.nome.trim() || 'Lote') : prod.nome,
       destino: form.destino,
       recebedor: form.recebedor.trim() || `Retirada no porto — ${form.destino}`,
@@ -362,7 +362,7 @@ export function Recebimento(p: ModProps) {
     if (!form.nome.trim() || !(form.peso && form.peso > 0)) { setAviso({ t: 'Informe ao menos a mercadoria e o peso para gerar a etiqueta.', tipo: 'bad' }); return; }
     if (!(cubagem > 0)) { setAviso({ t: 'Informe as medidas (ou a cubagem em m³). O frete é cobrado pelo maior entre peso e volume.', tipo: 'bad' }); return; }
     const nova: Carga = {
-      id: novoCodigo('NG'),
+      id: novoCodigoUnico('NG', S.cargas.map((c) => c.id)),
       nome: form.nome.trim(),
       destino: form.destino,
       recebedor: form.recebedor.trim() || `Retirada no porto — ${form.destino}`,

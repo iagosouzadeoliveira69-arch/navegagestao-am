@@ -8,6 +8,11 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+# Segredos locais nunca entram no repo (público). Exceção: .env.example
+# (modelo sem valores) e .env.production já versionado só com chaves públicas.
+.env
+.env.*
+!.env.example
 dist
 dist-ssr
 *.local

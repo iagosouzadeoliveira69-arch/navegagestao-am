@@ -38,9 +38,13 @@ Supabase no plano grátis (login e banco). Nenhum crédito do Lovable é usado.
 | Histórico | ✅ fecha viagem | consulta | — | — |
 | Configurações / Equipe | ✅ | — | — | — |
 
-A tela esconde o que a função não usa, e o **banco também barra**: só o dono muda
-configurações, fecha viagem e administra a equipe; cada empresa só enxerga os
-próprios dados (RLS no Supabase).
+A tela esconde o que a função não usa, e o **banco também barra, por seção
+do estado**: cargas só dono/conferente/bilheteiro, passagens só
+dono/bilheteiro, combustível/cenário/etapa só dono/comandante, e
+configurações, histórico e fechamento só o dono. Cada empresa só enxerga os
+próprios dados (RLS no Supabase), e o rastreio público usa código longo com
+limite de tentativas. Detalhes e ordem de aplicação da migração em
+`docs/SEGURANCA-LOTE-A.md`.
 
 ## Sem sinal no rio
 - O app fica guardado no celular na primeira visita (service worker) e abre sem internet.
