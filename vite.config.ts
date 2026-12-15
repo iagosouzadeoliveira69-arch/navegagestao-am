@@ -12,7 +12,15 @@ function serviceWorker(): Plugin {
     apply: 'build',
     generateBundle(_opts, bundle) {
       const doBuild = Object.keys(bundle).filter((f) => !f.endsWith('.map'))
-      const publicos = readdirSync('public').filter((f) => statSync(join('public', f)).isFile())
+      const publicos: string[] = []
+      const varrer = (dir: string, prefixo = '') => {
+        for (const f of readdirSync(dir)) {
+          const p = join(dir, f)
+          if (statSync(p).isDirectory()) varrer(p, prefixo + f + '/')
+          else publicos.push(prefixo + f)
+        }
+      }
+      varrer('public')
       const arquivos = ['./', './index.html', ...new Set([...doBuild, ...publicos].map((f) => './' + f))]
       const versao = createHash('sha1').update(arquivos.join('|') + Date.now()).digest('hex').slice(0, 10)
       const sw = readFileSync('sw-template.js', 'utf8')
@@ -28,6 +36,5 @@ export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss(), serviceWorker()],
   build: { chunkSizeWarningLimit: 900 },
-  // jsdom: os testes da NF-e usam DOMParser, que não existe no ambiente node
-  test: { environment: 'jsdom' },
+  test: { environment: 'node' },
 } as Parameters<typeof defineConfig>[0])

@@ -25,7 +25,7 @@
   .barra i{display:block;height:100%;background:#0e9f6e}
   @media(max-width:760px){.painel{max-width:78vw;padding:12px 14px}.painel h1{font-size:16px}.legenda{display:none}#info{left:14px;right:14px;max-width:none;bottom:74px}}
 </style>
-<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/"}}</script>
 </head>
 <body>
 <div id="c"></div>
@@ -52,7 +52,7 @@
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
 
 const cena = new THREE.Scene();
 cena.background = new THREE.Color(0x0a1f33);
