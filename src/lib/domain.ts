@@ -12,6 +12,15 @@ export type ModuloId =
   | 'painel' | 'recebimento' | 'estufagem' | 'volumes' | 'passagens'
   | 'combustivel' | 'seca' | 'dre' | 'historico' | 'rastreio' | 'config' | 'equipe';
 
+/* Baixa de pagamento (Lote D): o Pix é estático, sem provedor, então quem
+   confirma o recebimento é uma pessoa — "pago" aqui é baixa manual. */
+export interface Pagamento {
+  status: 'pendente' | 'pago';
+  forma?: 'pix' | 'dinheiro' | 'outro';
+  quando?: number;
+  registradoPor?: string;
+}
+
 /** Carimbo de relógio lógico híbrido (HLC): `t` é o maior instante já visto
     por este aparelho (nunca anda para trás, mesmo se o relógio do aparelho
     for ajustado), `c` é o contador de alterações dentro do mesmo `t` e
@@ -67,6 +76,7 @@ export interface Carga {
   notaFiscal?: string; // número exibido da NF do lote (ex.: "NF 123")
   chaveNFe?: string; // chave de acesso de 44 dígitos (trava contra importação duplicada)
   criadoEm?: number;
+  pagamento?: Pagamento; // baixa manual do frete (Pix estático, dinheiro...)
   atualizadoEm: number;
   relogio?: Carimbo; // relógio lógico da última alteração (ver Carimbo)
 }
@@ -82,6 +92,7 @@ export interface Passagem {
   valor: number;
   status: 'vendida' | 'embarcado' | 'desembarcado' | 'cancelada';
   vendidoPor?: string;
+  pagamento?: Pagamento; // baixa manual da passagem
   atualizadoEm: number;
   relogio?: Carimbo;
 }
@@ -115,6 +126,9 @@ export interface Config {
   cenarios: Record<Cenario, ParamCenario>;
   limiarRegua: { cheia: number; seca: number }; // régua (m) que separa os cenários
   metas: { ocupacao: number; lh: number; lucro: number };
+  /* Lote D — produto/comercial */
+  pix: { chave: string; nome: string; cidade: string }; // chave do dono p/ Pix estático (vazia = desligado)
+  rio: { fonte: 'manual' | 'porto-manaus' | 'proxy'; urlProxy: string }; // cota automática (ver lib/rio.ts)
   produtos: ProdutoPadrao[]; // catálogo editável pelo dono (Configurações)
   limiteQuantidadeLote: number; // alerta de quantidade absurda no recebimento
 }
@@ -158,6 +172,7 @@ export interface Estado {
   etapa: number;
   cenario: Cenario;
   reguaHoje: number | null; // medição real do dia (m)
+  reguaInfo?: { fonte: string; dataMedicao: string | null; obtidoEm: number } | null; // origem da régua (manual ou fonte citada)
   combustivel: Combustivel;
   cargas: Carga[];
   passagens: Passagem[];
@@ -285,6 +300,8 @@ export function configPadrao(): Config {
     },
     limiarRegua: { cheia: 24, seca: 18 },
     metas: { ocupacao: 85, lh: 95, lucro: 18500 },
+    pix: { chave: '', nome: '', cidade: 'Manaus' },
+    rio: { fonte: 'manual', urlProxy: '' },
     produtos: PRODUTOS_PADRAO.map((x) => ({ ...x, palavrasChave: [...x.palavrasChave] })),
     limiteQuantidadeLote: LIMITE_QUANTIDADE_LOTE_PADRAO,
   };
@@ -307,6 +324,7 @@ export function estadoVazio(config: Config = configPadrao()): Estado {
     etapa: 0,
     cenario: 'cheia',
     reguaHoje: null,
+    reguaInfo: null,
     combustivel: { sentido: 'subindo', rpm: 1400, diesel: 6.8, pesoSimT: null, horimetroInicio: null, horimetroFim: null, litrosAbastecidos: null },
     cargas: [],
     passagens: [],
@@ -366,7 +384,10 @@ export function seed(): Estado {
 export function migrar(raw: any): Estado {
   if (!raw || typeof raw !== 'object') return seed();
   if (raw.versao === 3) {
-    const cfgBruta = raw.config ? { ...configPadrao(), ...raw.config } : configPadrao();
+    const padrao = configPadrao();
+    const cfgBruta = raw.config
+      ? { ...padrao, ...raw.config, pix: { ...padrao.pix, ...(raw.config.pix ?? {}) }, rio: { ...padrao.rio, ...(raw.config.rio ?? {}) } }
+      : padrao;
     // catálogo antigo/ausente ou inválido volta ao padrão; válido é mantido
     cfgBruta.produtos = catalogoValido(cfgBruta.produtos) ?? configPadrao().produtos;
     if (!(cfgBruta.limiteQuantidadeLote > 0)) cfgBruta.limiteQuantidadeLote = LIMITE_QUANTIDADE_LOTE_PADRAO;
@@ -611,6 +632,39 @@ export function calcDRE(s: Estado) {
     margem: receita ? (lucro / receita) * 100 : 0,
     diesel,
   };
+}
+
+/* ---------- Recebimentos (baixa manual: Pix estático/dinheiro) ---------- */
+export interface PendenciaRecebimento {
+  tipo: 'frete' | 'passagem';
+  id: string;
+  descricao: string;
+  valor: number;
+  pago: boolean;
+}
+
+/** O que há para receber nesta viagem: fretes faturáveis + passagens ativas,
+    com a baixa manual de cada um. Não muda o DRE (receita é a mesma); mostra
+    quanto já entrou de verdade e quanto falta cobrar. */
+export function pendenciasRecebimento(s: Estado): PendenciaRecebimento[] {
+  const fretes = cargasFaturaveis(s).map((c) => ({
+    tipo: 'frete' as const, id: c.id,
+    descricao: `Frete ${c.id} — ${c.nome} → ${c.destino}`,
+    valor: valorFreteCarga(s, c), pago: c.pagamento?.status === 'pago',
+  }));
+  const passagens = passagensAtivas(s).map((p) => ({
+    tipo: 'passagem' as const, id: p.id,
+    descricao: `Passagem ${p.id} — ${p.nome} (${p.origem} → ${p.destino})`,
+    valor: p.valor, pago: p.pagamento?.status === 'pago',
+  }));
+  return [...fretes, ...passagens];
+}
+
+export function resumoRecebimentos(s: Estado) {
+  const itens = pendenciasRecebimento(s);
+  const recebido = itens.filter((i) => i.pago).reduce((a, i) => a + i.valor, 0);
+  const aReceber = itens.filter((i) => !i.pago).reduce((a, i) => a + i.valor, 0);
+  return { recebido, aReceber, total: recebido + aReceber, pendentes: itens.filter((i) => !i.pago).length };
 }
 
 /* ---------- Fechamento de viagem ---------- */

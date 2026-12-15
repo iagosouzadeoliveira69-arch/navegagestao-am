@@ -105,6 +105,21 @@ ficam no JSON como antes. **Migração pendente de aprovação/aplicação:**
   use digitação ou leitor Bluetooth.
 - Nível do rio é informado à mão (régua do dia); não há busca automática da cota oficial.
 - Não emite documento fiscal (CT-e/MDF-e) nem cobra por Pix/cartão.
+
+## Produto/comercial (Lote D)
+
+- **Pix estático sem provedor**: chave do dono em Configurações gera QR Code e
+  copia-e-cola (BR Code/EMV) do frete e da passagem, com baixa manual e
+  controle de recebimentos no DRE.
+- **Nível do rio**: régua manual (padrão) ou busca da cota com fonte citada —
+  Porto de Manaus direto ou proxy próprio; automático confiável pede
+  credencial ANA + proxy.
+- **iPhone**: scanner de etiqueta via ZXing sob demanda onde não há
+  BarcodeDetector (Safari/iOS), mantendo digitação e leitor Bluetooth.
+- **Apresentação pública**: `public/apresentacao.html` (servida em
+  `/apresentacao.html`).
+- Plano de domínio, viabilidade de CT-e/MDF-e e o que falta para confirmação
+  automática de Pix: [docs/LOTE-D-PRODUTO-COMERCIAL.md](docs/LOTE-D-PRODUTO-COMERCIAL.md).
 - Fotos de canhoto ficam comprimidas e, com a migração de Storage aplicada,
   guardadas como arquivo no servidor (no JSON fica só o caminho). Sem a
   migração, continuam dentro da viagem: feche as viagens com regularidade

@@ -5,6 +5,7 @@ import {
   type Passagem, type TipoPassagem,
 } from '../lib/domain';
 import { Barra, Cabecalho, CodigoBarras, Modal, Nota, SoLeitura, agora, corFaixa, imprimir, type ModProps } from './comum';
+import { BotaoPix, CobrarPixModal, baixaManual, type CobrancaPix } from './Pix';
 
 /* Venda de passagens com lotação por trecho: o bilheteiro só consegue vender
    se houver vaga em todos os trechos entre a origem e o destino do passageiro. */
@@ -14,6 +15,7 @@ export function Passagens(p: ModProps) {
   const ps = paradas(S);
   const [form, setForm] = useState({ nome: '', documento: '', origem: ps[0], destino: ps[1] ?? '', tipo: 'rede' as TipoPassagem });
   const [bilhete, setBilhete] = useState<Passagem | null>(null);
+  const [cobrando, setCobrando] = useState<Passagem | null>(null);
   const [busca, setBusca] = useState('');
   const lot = lotacaoTrechos(S);
   const vagas = vagasEntre(S, form.origem, form.destino);
@@ -121,6 +123,7 @@ export function Passagens(p: ModProps) {
                     {pode && x.status === 'embarcado' && <button className="mini" onClick={() => mudar(x.id, 'desembarcado')}>Desembarcou</button>}
                     {pode && x.status === 'vendida' && <button className="mini perigo" onClick={() => { if (confirm(`Cancelar o bilhete ${x.id} de ${x.nome}?`)) mudar(x.id, 'cancelada'); }}>Cancelar</button>}
                     <button className="mini" onClick={() => setBilhete(x)}>Bilhete</button>
+                    {x.status !== 'cancelada' && <BotaoPix pago={x.pagamento} aoClicar={() => setCobrando(x)} />}
                   </td>
                 </tr>
               ))}
@@ -142,8 +145,26 @@ export function Passagens(p: ModProps) {
             <CodigoBarras codigo={bilhete.id} />
             <div className="etq-codigo">{bilhete.id}</div>
           </div>
-          <button className="btn btn-linha" style={{ width: '100%', marginTop: 10 }} onClick={() => imprimir('etiqueta')}>🖨️ Imprimir bilhete</button>
+          <div className="botoes" style={{ marginTop: 10 }}>
+            <button className="btn btn-linha" onClick={() => imprimir('etiqueta')}>🖨️ Imprimir bilhete</button>
+            <button className="btn btn-primario" onClick={() => setCobrando(bilhete)}>
+              {bilhete.pagamento?.status === 'pago' ? '✅ Pagamento registrado' : '💸 Cobrar via Pix'}
+            </button>
+          </div>
         </Modal>
+      )}
+      {cobrando && (
+        <CobrarPixModal S={S} podeBaixar={pode} avisar={p.avisar} aoFechar={() => setCobrando(null)}
+          cobranca={{ titulo: `Passagem ${cobrando.id} — ${cobrando.nome} (${cobrando.origem} → ${cobrando.destino})`, valor: cobrando.valor, txid: cobrando.id, pago: cobrando.pagamento } satisfies CobrancaPix}
+          aoBaixar={(forma) => {
+            p.atualizar((s) => ({ ...s, passagens: s.passagens.map((x) => (x.id === cobrando.id ? { ...x, pagamento: baixaManual(forma, p.usuario), atualizadoEm: agora() } : x)) }));
+            p.avisar(`Baixa registrada: passagem ${cobrando.id} paga (${forma}).`, 'ok');
+            setCobrando(null);
+          }}
+          aoDesfazer={() => {
+            p.atualizar((s) => ({ ...s, passagens: s.passagens.map((x) => (x.id === cobrando.id ? { ...x, pagamento: { status: 'pendente' as const }, atualizadoEm: agora() } : x)) }));
+            setCobrando(null);
+          }} />
       )}
     </section>
   );
