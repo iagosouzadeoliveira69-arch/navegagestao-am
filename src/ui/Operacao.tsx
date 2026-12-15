@@ -9,6 +9,7 @@ import {
 import { CanhotoModal, VerCanhoto } from './Canhoto';
 import { Barra, Cabecalho, CampoNum, CodigoBarras, Modal, Nota, SoLeitura, agora, corFaixa, imprimir, type ModProps } from './comum';
 import { Scanner, cameraDisponivel } from './Scanner';
+import { M3_POR_KG_PADRAO, lerXmlNFe, type NotaFiscal } from '../lib/nfe';
 
 /* ---------- Ações sobre volumes (com as permissões de cada papel) ---------- */
 function useAcoes(p: ModProps) {
@@ -207,6 +208,53 @@ export function Recebimento(p: ModProps) {
   const m3Lote = qtdLote * (prod.id === 'outro' ? (lote.m3Un ?? 0) : prod.m3);
   const previaLote = valorFreteCarga(S, { peso: pesoLote, m3: m3Lote, destino: form.destino });
 
+  const [nota, setNota] = useState<NotaFiscal | null>(null);
+
+  async function aoEscolherXml(e: React.ChangeEvent<HTMLInputElement>) {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    try {
+      const nf = lerXmlNFe(await arq.text());
+      setNota(nf);
+      setLote({ ...lote, notaFiscal: nf.numero ? `NF ${nf.numero}` : nf.chave });
+      setForm({ ...form, remetente: nf.emitente || form.remetente, recebedor: nf.destinatario || form.recebedor });
+      setAviso({ t: `Nota ${nf.numero || ''} lida: ${nf.itens.length} item(ns) de ${nf.emitente} para ${nf.destinatario}${nf.municipioDestino ? ` (${nf.municipioDestino})` : ''}. Confira o destino e confirme para criar os lotes.`, tipo: 'ok' });
+    } catch (err) {
+      setNota(null);
+      setAviso({ t: err instanceof Error ? err.message : 'Não consegui ler este XML.', tipo: 'bad' });
+    }
+  }
+
+  function confirmarNota() {
+    if (!pode || !nota) return;
+    const novas: Carga[] = nota.itens.map((i) => {
+      const padrao = PRODUTOS_PADRAO.find((x) => x.id !== 'outro' && i.nome.toLowerCase().includes(x.nome.split(' ')[1]?.toLowerCase() ?? ''));
+      const peso = i.pesoKg > 0 ? i.pesoKg : Math.round(i.quantidade * (padrao?.pesoKg ?? 0));
+      const m3 = padrao ? Math.round(i.quantidade * padrao.m3 * 100) / 100 : Math.round(peso * M3_POR_KG_PADRAO * 100) / 100;
+      return {
+        id: novoCodigo('NG'),
+        nome: i.nome,
+        destino: form.destino,
+        recebedor: nota.destinatario || form.recebedor.trim() || `Retirada no porto — ${form.destino}`,
+        remetente: nota.emitente || undefined,
+        peso: Math.max(peso, 1),
+        m3: Math.max(m3, 0.01),
+        tipo: padrao?.tipo ?? 'caixa',
+        zona: null,
+        status: 'porto' as const,
+        quantidade: i.quantidade,
+        notaFiscal: nota.numero ? `NF ${nota.numero}` : nota.chave,
+        criadoEm: agora(),
+        atualizadoEm: agora(),
+      };
+    });
+    p.atualizar((s) => ({ ...s, cargas: [...s.cargas, ...novas] }));
+    setEtiqueta(novas[0] ?? null);
+    setAviso({ t: `${novas.length} lote(s) criados da nota ${nota.numero || ''} para ${form.destino}. Imprima as etiquetas em Volumes & Entregas e bipe cada lote no embarque.`, tipo: 'ok' });
+    setNota(null);
+  }
+
   function registrarLote() {
     if (!pode) return;
     if (!(qtdLote > 0)) { setAviso({ t: 'Informe a quantidade do lote (ex.: 400 sacas).', tipo: 'bad' }); return; }
@@ -312,6 +360,34 @@ export function Recebimento(p: ModProps) {
           {modo === 'lote' && (
             <>
               <p className="hint" style={{ marginTop: 0 }}>Para material de construção e cargas repetidas: cadastra o <b>lote uma vez</b> (produto padrão × quantidade), gera <b>uma etiqueta</b> e bipa <b>uma vez</b> no embarque e na entrega — sem bipar saca por saca.</p>
+              <label className="btn btn-linha" style={{ display: 'block', textAlign: 'center', marginBottom: 12, cursor: 'pointer' }}>
+                📄 Importar XML da nota fiscal (itens entram automáticos)
+                <input type="file" accept=".xml,text/xml" hidden disabled={!pode} onChange={aoEscolherXml} />
+              </label>
+              {nota && (
+                <div className="card" style={{ marginBottom: 14, border: '1.5px dashed #123a5c' }}>
+                  <b>NF {nota.numero}</b> · {nota.emitente} → {nota.destinatario}{nota.municipioDestino ? ` (${nota.municipioDestino})` : ''}
+                  <div className="tabela-rolagem" style={{ marginTop: 8 }}>
+                    <table>
+                      <thead><tr><th>Item da nota</th><th>Qtd</th><th>Peso est.</th></tr></thead>
+                      <tbody>{nota.itens.map((i, idx) => (
+                        <tr key={idx}><td>{i.nome}</td><td>{fmtNum(i.quantidade)} {i.unidade}</td><td>{i.pesoKg ? `${fmtNum(i.pesoKg)} kg` : 'conferir'}</td></tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                  <div className="form-grid" style={{ marginTop: 10 }}>
+                    <label>Destino dos lotes
+                      <select value={form.destino} disabled={!pode} onChange={(e) => setForm({ ...form, destino: e.target.value })}>
+                        {dests.map((x) => <option key={x} value={x}>{x}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  <button className="btn btn-primario" style={{ width: '100%', marginTop: 10 }} disabled={!pode} onClick={confirmarNota}>
+                    Criar {nota.itens.length} lote(s) da nota
+                  </button>
+                  <p className="hint">Peso rateado pelo peso bruto da nota quando informado; cubagem pelo catálogo padrão ou estimada — confira na balança/trena.</p>
+                </div>
+              )}
               <div className="form-grid">
                 <label className="cheio">Produto padrão
                   <select value={lote.produto} disabled={!pode} onChange={(e) => setLote({ ...lote, produto: e.target.value })}>
