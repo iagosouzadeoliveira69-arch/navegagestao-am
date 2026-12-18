@@ -231,6 +231,7 @@ export function configPadrao(): Config {
       // Manaus→Benjamin Constant/Tabatinga R$ 510 (alimentação+transporte).
       { nome: 'Coari', lat: -4.08, lon: -63.14, distanciaKm: 363, cor: CORES[0], freteKg: 1.5, freteM3: 420, horas: 26, rede: 230, camarote: 600 },
       { nome: 'Tefé', lat: -3.35, lon: -64.71, distanciaKm: 672, cor: CORES[1], freteKg: 2.1, freteM3: 560, horas: 44, rede: 340, camarote: 900 },
+      { nome: 'Fonte Boa', lat: -2.51, lon: -66.09, distanciaKm: 930, cor: CORES[4 % CORES.length], freteKg: 2.6, freteM3: 680, horas: 52, rede: 295, camarote: 800 },
       { nome: 'Benjamin Constant', lat: -4.38, lon: -70.03, distanciaKm: 1568, cor: CORES[3 % CORES.length], freteKg: 3.2, freteM3: 800, horas: 64, rede: 510, camarote: 1400 },
       { nome: 'Tabatinga', lat: -4.23, lon: -69.94, distanciaKm: 1628, cor: CORES[2], freteKg: 3.4, freteM3: 860, horas: 68, rede: 510, camarote: 1400 },
     ],
@@ -303,12 +304,15 @@ export function seed(): Estado {
     c('NG-1009', 'Farmácia Saúde — Coari', 'Medicamentos (frágil)', 'Coari', 1400, 12, 'frágil', null),
     c('NG-1010', 'Móveis Planejados BC', 'Móveis desmontados', 'Benjamin Constant', 12400, 88, 'caixa', null),
   ];
-  // ~600 passagens de exemplo (≈87% da lotação de 693, ocupação observada
-  // na FB Samaúma em 15/12/2026: redários entre 80% e 95%)
+  // ~450 passagens de exemplo (≈65% da lotação de 693), conforme relato de
+  // tripulante na FB Samaúma em 18/12/2026: ~450 embarcados em Manaus no pico
+  // de fim de ano, ~30% descendo em Fonte Boa e a maioria seguindo até
+  // Benjamin Constant/Tabatinga. Distribuição por destino é estimativa.
   const plano: [string, TipoPassagem, number][] = [
-    ['Coari', 'rede', 170], ['Coari', 'camarote', 4], ['Tefé', 'rede', 150], ['Tefé', 'camarote', 4],
-    ['Benjamin Constant', 'rede', 130], ['Benjamin Constant', 'camarote', 3],
-    ['Tabatinga', 'rede', 140], ['Tabatinga', 'camarote', 3],
+    ['Coari', 'rede', 56], ['Coari', 'camarote', 4], ['Tefé', 'rede', 66], ['Tefé', 'camarote', 4],
+    ['Fonte Boa', 'rede', 131], ['Fonte Boa', 'camarote', 4],
+    ['Benjamin Constant', 'rede', 92], ['Benjamin Constant', 'camarote', 3],
+    ['Tabatinga', 'rede', 87], ['Tabatinga', 'camarote', 3],
   ];
   let n = 1;
   for (const [dest, tipo, qtd] of plano) {
