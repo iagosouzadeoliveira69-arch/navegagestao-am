@@ -11,6 +11,31 @@
     <title>NavegaGestão AM — Torre de Controle &amp; Eficiência Fluvial</title>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <img src="./icon-512.png" alt="" />
+      <div class="splash-nome">NavegaGestão <span>AM</span></div>
+      <div class="splash-sub">TORRE DE CONTROLE &amp; EFICIÊNCIA FLUVIAL</div>
+      <div class="splash-linha"><i></i></div>
+    </div>
+    <style>
+      #splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(120% 90% at 50% 38%,#123a5c 0%,#0a1f33 55%,#061627 100%);transition:opacity .7s ease,visibility .7s}
+      #splash img{width:min(46vw,220px);height:auto;border-radius:28%;box-shadow:0 24px 60px rgba(0,0,0,.5),0 0 0 1px rgba(201,162,75,.35);animation:splashEntra 1s cubic-bezier(.2,.8,.2,1) both}
+      .splash-nome{font-family:Georgia,'Times New Roman',serif;font-size:clamp(28px,7vw,40px);letter-spacing:.02em;color:#f5f0e4;animation:splashSobe .9s .25s cubic-bezier(.2,.8,.2,1) both}
+      .splash-nome span{color:#c9a24b}
+      .splash-sub{font-family:system-ui,sans-serif;font-size:11px;letter-spacing:.34em;color:rgba(245,240,228,.62);text-align:center;padding:0 20px;animation:splashSobe .9s .45s cubic-bezier(.2,.8,.2,1) both}
+      .splash-linha{width:min(52vw,240px);height:2px;background:rgba(201,162,75,.22);border-radius:2px;overflow:hidden;margin-top:10px}
+      .splash-linha i{display:block;height:100%;width:40%;background:linear-gradient(90deg,transparent,#c9a24b,#e8c97a,transparent);animation:splashVarre 1.4s ease-in-out infinite}
+      #splash.sai{opacity:0;visibility:hidden}
+      @keyframes splashEntra{from{opacity:0;transform:translateY(26px) scale(.92)}to{opacity:1;transform:none}}
+      @keyframes splashSobe{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+      @keyframes splashVarre{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+    </style>
+    <script>
+      window.addEventListener('load', () => setTimeout(() => {
+        const s = document.getElementById('splash');
+        if (s) { s.classList.add('sai'); setTimeout(() => s.remove(), 800); }
+      }, 1500));
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
