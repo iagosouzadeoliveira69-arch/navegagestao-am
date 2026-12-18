@@ -9,10 +9,23 @@
     <link rel="icon" type="image/png" href="./icon-192.png" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
     <title>NavegaGestão AM — Torre de Controle &amp; Eficiência Fluvial</title>
-    <script type="module" crossorigin src="./assets/index-DyX9pB_9.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CoP2nY_E.css">
+    <script type="module" crossorigin src="./assets/index-CKftWXG_.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CjhYBySK.css">
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <img src="./icon-512.png" alt="" />
+      <div class="splash-nome">NavegaGestão <span>AM</span></div>
+      <div class="splash-sub">TORRE DE CONTROLE &amp; EFICIÊNCIA FLUVIAL</div>
+      <div class="splash-linha"><i></i></div>
+    </div>
+    <style>#splash{z-index:9999;background:radial-gradient(120% 90% at 50% 38%,#123a5c 0%,#0a1f33 55%,#061627 100%);flex-direction:column;justify-content:center;align-items:center;gap:14px;transition:opacity .7s,visibility .7s;display:flex;position:fixed;inset:0}#splash img{border-radius:28%;width:min(46vw,220px);height:auto;animation:1s cubic-bezier(.2,.8,.2,1) both splashEntra;box-shadow:0 24px 60px #00000080,0 0 0 1px #c9a24b59}.splash-nome{letter-spacing:.02em;color:#f5f0e4;font-family:Georgia,Times New Roman,serif;font-size:clamp(28px,7vw,40px);animation:.9s cubic-bezier(.2,.8,.2,1) .25s both splashSobe}.splash-nome span{color:#c9a24b}.splash-sub{letter-spacing:.34em;color:#f5f0e49e;text-align:center;padding:0 20px;font-family:system-ui,sans-serif;font-size:11px;animation:.9s cubic-bezier(.2,.8,.2,1) .45s both splashSobe}.splash-linha{background:#c9a24b38;border-radius:2px;width:min(52vw,240px);height:2px;margin-top:10px;overflow:hidden}.splash-linha i{background:linear-gradient(90deg,#0000,#c9a24b,#e8c97a,#0000);width:40%;height:100%;animation:1.4s ease-in-out infinite splashVarre;display:block}#splash.sai{opacity:0;visibility:hidden}@keyframes splashEntra{0%{opacity:0;transform:translateY(26px)scale(.92)}to{opacity:1;transform:none}}@keyframes splashSobe{0%{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}@keyframes splashVarre{0%{transform:translate(-110%)}to{transform:translate(280%)}}</style>
+    <script>
+      window.addEventListener('load', () => setTimeout(() => {
+        const s = document.getElementById('splash');
+        if (s) { s.classList.add('sai'); setTimeout(() => s.remove(), 800); }
+      }, 1500));
+    </script>
     <div id="root"></div>
     <script>
       if ('serviceWorker' in navigator) {
