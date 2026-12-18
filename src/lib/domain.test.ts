@@ -83,15 +83,16 @@ describe('passagens por trecho', () => {
   it('conta passageiro só nos trechos que ele percorre', () => {
     const s = seed();
     const t = lotacaoTrechos(s);
-    expect(t[0].qtd).toBe(604);
-    expect(t[1].qtd).toBe(604 - 174);
-    expect(t[2].qtd).toBe(276);
+    expect(t[0].qtd).toBe(450);
+    expect(t[1].qtd).toBe(450 - 60);
+    expect(t[2].qtd).toBe(320);
+    expect(t[3].qtd).toBe(185);
   });
   it('bloqueia venda quando algum trecho lota', () => {
     const s = seed();
-    s.config.capPassageiros = 604;
+    s.config.capPassageiros = 450;
     expect(vagasEntre(s, 'Manaus', 'Tefé')).toBe(0);
-    expect(vagasEntre(s, 'Coari', 'Tabatinga')).toBe(174);
+    expect(vagasEntre(s, 'Coari', 'Tabatinga')).toBe(60);
   });
   it('preço proporcional ao trecho', () => {
     const s = seed();
